@@ -145,17 +145,44 @@ const detectIntent = (message) => {
         "available features"
     ];
 
+    if (productInformationKeywords.some(keyword => text.includes(keyword))) {
+        return "product_information";
+    }
+
+    // 7. General product assistance
+    const generalProductHelpKeywords = [
+        "need help",
+        "need assistance",
+        "help with",
+        "assist me",
+        "can you help",
+        "i have a question",
+        "question about",
+        "enquiry about",
+        "inquiry about"
+    ];
+
+    const mentionsProduct = [
+        "d.light",
+        "dlight",
+        "solar",
+        "product",
+        "device",
+        "system",
+        "lantern",
+        "solar home system",
+        "shs"
+    ].some(keyword => text.includes(keyword));
+
     if (
-        productInformationKeywords.some(keyword =>
-            text.includes(keyword)
-        )
+        mentionsProduct &&
+        generalProductHelpKeywords.some(keyword => text.includes(keyword))
     ) {
         return "product_information";
     }
 
     return "unknown";
 };
-
 
 module.exports = {
     detectIntent

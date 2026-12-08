@@ -269,7 +269,7 @@ const identifySpecification = (message, specifications) => {
         const results = specifications.filter(spec => {
 
             const specificationName =
-                spec.specification_name.toLowerCase();
+                (spec.specification_name || "").toLowerCase();
 
             return group.names.some(name =>
                 specificationName.includes(name)
@@ -299,7 +299,6 @@ const identifySpecification = (message, specifications) => {
 // 5. GENERATE ANSWER FROM APPROVED KNOWLEDGE
 // ==========================================
 
-
 const answerFromSpecifications = (message, context) => {
 
     const productKnowledge = extractProductKnowledge(context);
@@ -309,7 +308,9 @@ const answerFromSpecifications = (message, context) => {
     }
 
     const product = productKnowledge.product;
-    const specifications = productKnowledge.specifications || [];
+
+    const specifications =
+        productKnowledge.specifications || [];
 
     if (!product || specifications.length === 0) {
         return null;
@@ -329,7 +330,7 @@ const answerFromSpecifications = (message, context) => {
     }
 
     const answers = matchedSpecifications.map(spec =>
-        `${spec.specification_value}`
+        spec.specification_value
     );
 
     return `Regarding your ${productName}, ${answers.join("; ")}.`;
@@ -340,7 +341,7 @@ const answerFromSpecifications = (message, context) => {
 // 6. GENERATE MOCK RESPONSES
 // ==========================================
 
-const generateMockResponse = (message, context) => {
+const generateMockResponse = (message, context = {}) => {
 
     const intent = context.intent || "unknown";
 
@@ -412,7 +413,14 @@ const generateMockResponse = (message, context) => {
     // Product information
     if (intent === "product_information") {
 
-        return `Thank you for contacting D.light support. ${product !== "unknown" ? `We have identified your product as ${product}. ` : ""}I could not find an approved specification that directly answers your question. Please provide more details so we can assist you.`;
+        // Product not yet identified
+        if (product === "unknown") {
+
+            return "Thank you for contacting D.light support! We would be happy to assist you. Could you please tell us which D.light product you are using, for example D10 or D10 Neo, and briefly describe what you would like help with?";
+        }
+
+        // Product identified, but no matching approved specification
+        return `Thank you for contacting D.light support. We have identified your product as ${product}, but could not find approved information that directly answers your question. Please provide more details so we can assist you.`;
     }
 
 

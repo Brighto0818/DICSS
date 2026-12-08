@@ -90,171 +90,180 @@ const getProductType = (product) => {
 };
 
 
-// 4. Process incoming customer messages
+// 4. Shared DICSS message-processing function
+// Used by both the website and WhatsApp integrations.
+const processIncomingMessage = async ({
+    whatsappNumber,
+    customerId,
+    message
+}) => {
+
+    if (
+        typeof message !== "string" ||
+        message.trim() === ""
+    ) {
+        const error = new Error("Please provide a valid customer message.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const customerNumber = whatsappNumber || customerId;
+
+    if (
+        typeof customerNumber !== "string" ||
+        customerNumber.trim() === ""
+    ) {
+        const error = new Error("A valid WhatsApp number is required.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const cleanMessage = message.trim();
+    const cleanNumber = customerNumber.trim();
+
+    // Register or retrieve customer
+    const customer = await getOrCreateCustomer(cleanNumber);
+
+    // Detect language and intent
+    const detectedLanguage = detectLanguage(cleanMessage);
+    const detectedIntent = detectIntent(cleanMessage);
+
+    // Identify product or category
+    const identifiedProduct = await identifyProduct(cleanMessage);
+
+    const productId = getProductId(identifiedProduct);
+    const productDescription = getProductDescription(identifiedProduct);
+    const identifiedProductType = getProductType(identifiedProduct);
+
+    // Retrieve or create conversation
+    const conversation = await getOrCreateConversation(
+        customer.id,
+        "whatsapp"
+    );
+
+    // Save customer message
+    await saveMessage(
+        conversation.id,
+        "customer",
+        cleanMessage,
+        detectedLanguage,
+        detectedIntent,
+        productDescription
+    );
+
+    // Retrieve approved product knowledge
+    const approvedKnowledge = [];
+
+    if (productId !== null) {
+        const productKnowledge = await getProductKnowledge(productId);
+
+        if (productKnowledge) {
+            approvedKnowledge.push({
+                type: "product_knowledge",
+                data: productKnowledge
+            });
+        }
+    }
+
+    // Search approved FAQs
+    const faqResults = await searchFAQs(cleanMessage);
+
+    if (faqResults.length > 0) {
+        approvedKnowledge.push({
+            type: "approved_faqs",
+            data: faqResults
+        });
+    }
+
+    // Escalate human-agent requests
+    let escalationCase = null;
+
+    if (detectedIntent === "human_agent") {
+        escalationCase = await createEscalationCase(
+            conversation.id,
+            "Customer explicitly requested a human support agent.",
+            "normal",
+            `Customer message: ${cleanMessage}`
+        );
+    }
+
+    // Generate chatbot response
+    const aiResponse = await generateAIResponse(
+        cleanMessage,
+        {
+            language: detectedLanguage,
+            intent: detectedIntent,
+            product: productDescription,
+            identifiedProductType,
+            approvedKnowledge
+        }
+    );
+
+    if (
+        typeof aiResponse !== "string" ||
+        aiResponse.trim() === ""
+    ) {
+        throw new Error("The AI service returned an empty response.");
+    }
+
+    const cleanAIResponse = aiResponse.trim();
+
+    // Save chatbot response
+    await saveMessage(
+        conversation.id,
+        "bot",
+        cleanAIResponse,
+        detectedLanguage,
+        detectedIntent,
+        productDescription
+    );
+
+    // Return processed result for any integration
+    return {
+        success: true,
+        customerId: customer.id,
+        whatsappNumber: customer.whatsapp_number,
+        conversationId: conversation.id,
+        receivedMessage: cleanMessage,
+        detectedLanguage,
+        detectedIntent,
+        identifiedProduct,
+        identifiedProductType,
+        approvedKnowledgeCount: approvedKnowledge.length,
+        aiResponse: cleanAIResponse,
+        escalation: {
+            escalated: Boolean(escalationCase),
+            caseId: escalationCase ? escalationCase.id : null
+        },
+        status: "Message processed successfully"
+    };
+};
+
+
+// 5. Website chatbot controller
 const receiveMessage = async (req, res) => {
     try {
 
-        const {
-            whatsappNumber,
-            customerId,
-            message
-        } = req.body || {};
+        const result = await processIncomingMessage(req.body || {});
 
-        // Validate message
-        if (
-            typeof message !== "string" ||
-            message.trim() === ""
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Please provide a valid customer message."
-            });
-        }
-
-        // Validate WhatsApp number
-        const customerNumber = whatsappNumber || customerId;
-
-        if (
-            typeof customerNumber !== "string" ||
-            customerNumber.trim() === ""
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "A valid WhatsApp number is required."
-            });
-        }
-
-        const cleanMessage = message.trim();
-        const cleanNumber = customerNumber.trim();
-
-        // Register or retrieve customer
-        const customer = await getOrCreateCustomer(cleanNumber);
-
-        // Detect language and intent
-        const detectedLanguage = detectLanguage(cleanMessage);
-        const detectedIntent = detectIntent(cleanMessage);
-
-        // Identify product or category
-        const identifiedProduct = await identifyProduct(cleanMessage);
-
-        const productId = getProductId(identifiedProduct);
-        const productDescription = getProductDescription(identifiedProduct);
-        const identifiedProductType = getProductType(identifiedProduct);
-
-        // Retrieve or create conversation
-        const conversation = await getOrCreateConversation(
-            customer.id,
-            "whatsapp"
-        );
-
-        // Save customer message
-        await saveMessage(
-            conversation.id,
-            "customer",
-            cleanMessage,
-            detectedLanguage,
-            detectedIntent,
-            productDescription
-        );
-
-        // Retrieve approved product knowledge
-        const approvedKnowledge = [];
-
-        if (productId !== null) {
-            const productKnowledge = await getProductKnowledge(productId);
-
-            if (productKnowledge) {
-                approvedKnowledge.push({
-                    type: "product_knowledge",
-                    data: productKnowledge
-                });
-            }
-        }
-
-        // Search approved FAQs
-        const faqResults = await searchFAQs(cleanMessage);
-
-        if (faqResults.length > 0) {
-            approvedKnowledge.push({
-                type: "approved_faqs",
-                data: faqResults
-            });
-        }
-
-        // Escalate human-agent requests
-        let escalationCase = null;
-
-        if (detectedIntent === "human_agent") {
-            escalationCase = await createEscalationCase(
-                conversation.id,
-                "Customer explicitly requested a human support agent.",
-                "normal",
-                `Customer message: ${cleanMessage}`
-            );
-        }
-
-        // Generate chatbot response
-        const aiResponse = await generateAIResponse(
-            cleanMessage,
-            {
-                language: detectedLanguage,
-                intent: detectedIntent,
-                product: productDescription,
-                identifiedProductType,
-                approvedKnowledge
-            }
-        );
-
-        if (
-            typeof aiResponse !== "string" ||
-            aiResponse.trim() === ""
-        ) {
-            throw new Error("The AI service returned an empty response.");
-        }
-
-        // Save chatbot response
-        await saveMessage(
-            conversation.id,
-            "bot",
-            aiResponse.trim(),
-            detectedLanguage,
-            detectedIntent,
-            productDescription
-        );
-
-        // Return response
-        return res.status(200).json({
-            success: true,
-            customerId: customer.id,
-            whatsappNumber: customer.whatsapp_number,
-            conversationId: conversation.id,
-            receivedMessage: cleanMessage,
-            detectedLanguage,
-            detectedIntent,
-            identifiedProduct,
-            identifiedProductType,
-            approvedKnowledgeCount: approvedKnowledge.length,
-            aiResponse: aiResponse.trim(),
-            escalation: {
-                escalated: Boolean(escalationCase),
-                caseId: escalationCase ? escalationCase.id : null
-            },
-            status: "Message processed successfully"
-        });
+        return res.status(200).json(result);
 
     } catch (error) {
 
         console.error("Chat Controller Error:", error);
 
-        return res.status(500).json({
+        return res.status(error.statusCode || 500).json({
             success: false,
-            message: "An internal server error occurred."
+            message: error.statusCode === 400
+                ? error.message
+                : "An internal server error occurred."
         });
     }
 };
 
 
-// Export controller
+// 6. Export functions
 module.exports = {
-    receiveMessage
+    receiveMessage,
+    processIncomingMessage
 };

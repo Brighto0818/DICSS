@@ -71,12 +71,11 @@ app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 
-// Existing Meta WhatsApp webhook routes
-app.use("/api/whatsapp", whatsappWebhookRoutes);
-app.use(whatsappWebhookRoutes);
-
-// New Twilio WhatsApp webhook route
+// Twilio WhatsApp webhook
 app.use("/api/whatsapp", twilioWebhookRoutes);
+
+// Meta WhatsApp webhook
+app.use("/api/whatsapp", whatsappWebhookRoutes);
 
 // Welcome route
 app.get("/", (req, res) => {
