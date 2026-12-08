@@ -1,0 +1,30 @@
+const express = require("express");
+const router = express.Router();
+
+const dashboardController = require("../controllers/dashboardController");
+const { requireAdmin, requireUser, requireAvailableAgent } = require("../middleware/authMiddleware");
+
+// Every dashboard endpoint requires a signed-in admin or agent.
+router.use(requireUser, requireAvailableAgent);
+
+// Dashboard statistics
+router.get("/stats", dashboardController.getDashboardStats);
+
+// Conversations
+router.get("/conversations", dashboardController.getConversations);
+router.get(
+    "/conversations/:id/messages",
+    dashboardController.getConversationMessages
+);
+
+// Escalations and customers
+router.get("/escalations", dashboardController.getEscalations);
+router.get("/customers", requireAdmin, dashboardController.getCustomers);
+
+// Product catalogue
+router.get("/product-categories", requireAdmin, dashboardController.getProductCategories);
+router.get("/products", requireAdmin, dashboardController.getProducts);
+router.post("/products", requireAdmin, dashboardController.addProduct);
+router.put("/products/:id", requireAdmin, dashboardController.updateProduct);
+
+module.exports = router;

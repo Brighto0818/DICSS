@@ -1,0 +1,350 @@
+const API_ORIGIN = "";
+const API_BASE_URL = "/api/dashboard";
+const AUTH_BASE_URL = "/api/auth";
+const ADMIN_BASE_URL = "/api/admin";
+
+let currentUser = null;
+let conversations = [];
+let escalations = [];
+let customers = [];
+let products = [];
+let editingProductId = null;
+
+const getElement = id => document.getElementById(id);
+const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
+const formatDate = value => value && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString() : "N/A";
+const statusLabel = value => String(value || "Unknown").replace(/_/g, " ").replace(/\b\w/g, char => char.toUpperCase());
+const formatStatus = value => String(value || "Unknown").trim().toLowerCase().replace(/[\s-]+/g, "_");
+const customerName = item => item.customer_name || item.name || item.whatsapp_number || `Customer ${item.customer_id ?? ""}`;
+const conversationId = item => item.conversation_id ?? item.id ?? "N/A";
+const conversationStatus = item => item.conversation_status || item.case_status || item.status || "Unknown";
+
+async function apiFetch(base, endpoint, options = {}) {
+    const response = await fetch(`${base}${endpoint}`, {
+        credentials: "include",
+        ...options,
+        headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success === false) {
+        if (response.status === 401 && base === AUTH_BASE_URL && endpoint === "/me") {
+            currentUser = null;
+            getElement("workspace-view").hidden = true;
+            getElement("availability-view").hidden = true;
+            getElement("sign-in-view").hidden = false;
+        }
+        if (response.status === 401 && base === API_BASE_URL) {
+            currentUser = null;
+            getElement("workspace-view").hidden = true;
+            getElement("sign-in-view").hidden = false;
+            showFeedback("sign-in-feedback", "Your session expired. Sign in again.", "error");
+        }
+        throw new Error(data.message || `Request failed (${response.status}).`);
+    }
+    return data;
+}
+const fetchAPI = (endpoint, options) => apiFetch(API_BASE_URL, endpoint, options);
+const fetchAuth = (endpoint, options) => apiFetch(AUTH_BASE_URL, endpoint, options);
+const fetchAdmin = (endpoint, options) => apiFetch(ADMIN_BASE_URL, endpoint, options);
+
+function showFeedback(id, message, type = "info") {
+    const element = getElement(id);
+    element.textContent = message;
+    element.className = `form-feedback ${type}`;
+    element.hidden = !message;
+}
+
+function showSignIn(message = "", type = "error") {
+    currentUser = null;
+    getElement("workspace-view").hidden = true;
+    getElement("availability-view").hidden = true;
+    getElement("sign-in-view").hidden = false;
+    showFeedback("sign-in-feedback", message, type);
+}
+
+function enterWorkspace(user) {
+    currentUser = user;
+    const isAdmin = user.role === "admin";
+    if (!isAdmin && (!user.availability_status || user.availability_status === "pending")) {
+        getElement("sign-in-view").hidden = true;
+        getElement("workspace-view").hidden = true;
+        getElement("availability-view").hidden = false;
+        return;
+    }
+    getElement("availability-view").hidden = true;
+    getElement("sign-in-view").hidden = true;
+    getElement("workspace-view").hidden = false;
+    document.title = `DICSS | ${isAdmin ? "Admin" : "Agent"} Dashboard`;
+    getElement("workspace-role-label").textContent = isAdmin ? "Administrator workspace" : `Agent · ${statusLabel(user.availability_status)}`;
+    getElement("signed-in-name").textContent = user.display_name || user.username;
+    getElement("signed-in-role").textContent = isAdmin ? "Administrator" : "Support Agent";
+    getElement("user-avatar").textContent = (user.display_name || user.username).slice(0, 2).toUpperCase();
+    getElement("welcome-heading").textContent = `Welcome, ${user.display_name || user.username}`;
+    getElement("welcome-copy").textContent = isAdmin ? "Manage customer support, products, and agent accounts." : "View conversations and tickets assigned to your support team.";
+    document.querySelectorAll(".admin-only").forEach(element => { element.hidden = !isAdmin; });
+    navigateTo("dashboard");
+    initializeDashboard();
+}
+
+async function handleSignIn(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    showFeedback("sign-in-feedback", "Signing in...", "info");
+    try {
+        const result = await fetchAuth("/login", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        form.reset();
+        enterWorkspace(result.user);
+    } catch (error) {
+        showFeedback("sign-in-feedback", error.message, "error");
+    } finally {
+        submit.disabled = false;
+    }
+}
+
+async function confirmAvailability(button) {
+    const status = button.dataset.availability;
+    document.querySelectorAll(".availability-choice").forEach(choice => { choice.disabled = true; });
+    showFeedback("availability-feedback", "Saving your availability...", "info");
+    try {
+        const result = await fetchAuth("/availability", { method: "POST", body: JSON.stringify({ status }) });
+        enterWorkspace(result.user);
+    } catch (error) {
+        showFeedback("availability-feedback", error.message, "error");
+        document.querySelectorAll(".availability-choice").forEach(choice => { choice.disabled = false; });
+    }
+}
+
+async function restoreSession() {
+    try {
+        const result = await fetchAuth("/me");
+        enterWorkspace(result.user);
+    } catch {
+        showSignIn();
+    }
+}
+
+async function signOut() {
+    try { await fetchAuth("/logout", { method: "POST" }); } catch (error) { console.error("Sign out failed:", error); }
+    currentUser = null;
+    document.title = "DICSS | Sign in";
+    showSignIn("You have signed out.", "success");
+}
+
+function renderTickets(rows, tableId) {
+    const body = getElement(tableId);
+    if (!body) return;
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="empty-state">No conversations found.</td></tr>'; return; }
+    body.innerHTML = rows.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")}</td></tr>`).join("");
+}
+
+async function loadConversations() {
+    const data = await fetchAPI("/conversations");
+    conversations = data.conversations || [];
+    renderTickets(conversations.slice(0, 4), "ticket-table");
+    renderTickets(conversations, "all-ticket-table");
+    const tbody = getElement("conversation-table");
+    tbody.innerHTML = conversations.length ? conversations.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td></tr>`).join("") : '<tr><td colspan="6">No conversations found.</td></tr>';
+    getElement("conversation-nav-count").textContent = conversations.length;
+    const activity = getElement("activity-list");
+    const recent = [...conversations].sort((a,b)=>new Date(b.latest_message_time||b.started_at||0)-new Date(a.latest_message_time||a.started_at||0)).slice(0,5);
+    activity.innerHTML = recent.length ? recent.map(item=>`<div class="activity-item"><div class="activity-details"><strong>${escapeHTML(customerName(item))}</strong><p>${escapeHTML(item.latest_message||"Conversation created")}</p><small>${escapeHTML(formatDate(item.latest_message_time||item.started_at))}</small></div></div>`).join("") : "<p>No recent activity.</p>";
+}
+
+async function loadEscalations() {
+    const data = await fetchAPI("/escalations");
+    escalations = data.escalations || [];
+    getElement("escalation-nav-count").textContent = escalations.length;
+    getElement("escalation-table").innerHTML = escalations.length ? escalations.map(item=>`<tr><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td></tr>`).join("") : '<tr><td colspan="7">No escalations found.</td></tr>';
+}
+
+async function loadCustomers() {
+    const data = await fetchAPI("/customers");
+    customers = data.customers || [];
+    getElement("customer-table").innerHTML = customers.length ? customers.map(item=>`<tr><td>#${escapeHTML(item.id||item.customer_id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.whatsapp_number||"N/A")}</td><td>${escapeHTML(item.preferred_language||"Not specified")}</td><td>${escapeHTML(item.total_conversations??item.conversation_count??0)}</td><td>${escapeHTML(formatDate(item.created_at))}</td></tr>`).join("") : '<tr><td colspan="6">No customers found.</td></tr>';
+}
+
+async function loadProducts() {
+    const data = await fetchAPI("/products");
+    products = data.products || [];
+    renderProducts();
+}
+function renderProducts(rows = products) {
+    const body = getElement("product-table");
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="7">No products found.</td></tr>'; return; }
+    body.innerHTML = rows.map(item=>`<tr><td>#${escapeHTML(item.id)}</td><td>${escapeHTML(item.product_name||"N/A")}</td><td>${escapeHTML(item.model_number||"N/A")}</td><td>${escapeHTML(item.category_name||"N/A")}</td><td>${escapeHTML(item.product_series||"N/A")}</td><td class="product-description-cell">${escapeHTML(item.description||"No description")}</td><td><button class="secondary-button edit-product-button" type="button" data-product-id="${escapeHTML(item.id)}">Edit</button></td></tr>`).join("");
+}
+async function loadProductCategories() {
+    const data = await fetchAPI("/product-categories");
+    getElement("product-form").elements.namedItem("category_id").innerHTML = '<option value="">Select category</option>'+data.categories.map(category=>`<option value="${escapeHTML(category.id)}">${escapeHTML(category.category_name)}</option>`).join("");
+}
+
+function openProductForm(product = null) {
+    const form = getElement("product-form");
+    editingProductId = product ? String(product.id) : null;
+    getElement("product-admin-panel").hidden = false;
+    form.hidden = false;
+    getElement("product-form-title").textContent = product ? "Edit Product" : "Add Product";
+    for (const field of ["product_name", "category_id", "model_number", "product_series", "description"]) form.elements.namedItem(field).value = product?.[field] || "";
+    form.elements.namedItem("product_name").focus();
+}
+async function saveProduct(event) {
+    event.preventDefault();
+    const payload = Object.fromEntries(new FormData(event.currentTarget));
+    payload.category_id = Number(payload.category_id);
+    try {
+        const result = await fetchAPI(editingProductId ? `/products/${encodeURIComponent(editingProductId)}` : "/products", { method: editingProductId ? "PUT" : "POST", body: JSON.stringify(payload) });
+        showFeedback("product-feedback", result.message, "success");
+        await loadProducts();
+        event.currentTarget.reset();
+        editingProductId = null;
+        getElement("product-form-title").textContent = "Add Product";
+    } catch (error) { showFeedback("product-feedback", error.message, "error"); }
+}
+
+async function loadAgents() {
+    const data = await fetchAuth("/agents");
+    getElement("agent-table").innerHTML = data.agents.length ? data.agents.map(agent=>`<tr><td>${escapeHTML(agent.first_name)}</td><td>${escapeHTML(agent.last_name)}</td><td>${escapeHTML(agent.email||"N/A")}</td><td>${escapeHTML(agent.username)}</td><td>${agent.is_active ? "Active" : "Disabled"}</td><td>${escapeHTML(statusLabel(agent.availability_status || "offline"))}</td><td>${escapeHTML(formatDate(agent.last_login_at))}</td><td>${escapeHTML(formatDate(agent.created_at))}</td><td><button class="secondary-button agent-status-toggle" type="button" data-agent-id="${escapeHTML(agent.id)}" data-active="${agent.is_active}">${agent.is_active ? "Disable" : "Enable"}</button></td></tr>`).join("") : '<tr><td colspan="9">No agents have been created.</td></tr>';
+}
+async function setAgentStatus(button) {
+    const agentId = button.dataset.agentId;
+    const isActive = button.dataset.active !== "true";
+    button.disabled = true;
+    try {
+        const result = await fetchAdmin(`/agents/${encodeURIComponent(agentId)}/status`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) });
+        showFeedback("agent-feedback", result.message, "success");
+        await loadAgents();
+    } catch (error) {
+        showFeedback("agent-feedback", error.message, "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function loadAdminLogs() {
+    const body = getElement("logs-table");
+    body.innerHTML = '<tr><td colspan="4">Loading logs...</td></tr>';
+    try {
+        const result = await fetchAdmin("/logs?limit=200");
+        body.innerHTML = result.logs.length ? result.logs.map(log => `<tr><td>${escapeHTML(formatDate(log.created_at))}</td><td>${escapeHTML(log.actor_username)}</td><td>${escapeHTML(log.action)}</td><td class="product-description-cell">${escapeHTML(JSON.stringify(log.details || {}))}</td></tr>`).join("") : '<tr><td colspan="4">No admin activity has been logged.</td></tr>';
+    } catch (error) {
+        body.innerHTML = `<tr><td colspan="4">${escapeHTML(error.message)}</td></tr>`;
+    }
+}
+
+async function downloadReport(type) {
+    showFeedback("report-feedback", `Preparing ${type} report...`, "info");
+    try {
+        const response = await fetch(`${ADMIN_BASE_URL}/reports/${encodeURIComponent(type)}`, { credentials: "include" });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.message || `Report download failed (${response.status}).`);
+        }
+        const blob = await response.blob();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `dicss-${type}-report.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+        showFeedback("report-feedback", `${type} CSV report downloaded.`, "success");
+    } catch (error) {
+        showFeedback("report-feedback", error.message, "error");
+    }
+}
+
+async function changeAdminPassword(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = Object.fromEntries(new FormData(form));
+    if (fields.new_password !== fields.confirm_password) {
+        return showFeedback("password-feedback", "New password and confirmation do not match.", "error");
+    }
+    try {
+        const result = await fetchAdmin("/password", { method: "POST", body: JSON.stringify({ current_password: fields.current_password, new_password: fields.new_password }) });
+        form.reset();
+        showFeedback("password-feedback", result.message, "success");
+    } catch (error) {
+        showFeedback("password-feedback", error.message, "error");
+    }
+}
+
+async function createAgent(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+        const result = await fetchAuth("/agents", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+        form.reset();
+        getElement("agent-form-panel").hidden = true;
+        showFeedback("agent-feedback", result.message, "success");
+        await loadAgents();
+    } catch (error) { showFeedback("agent-feedback", error.message, "error"); }
+    finally { submit.disabled = false; }
+}
+
+const pageTitles = { dashboard: "Dashboard", conversations: "Conversations", tickets: "All Tickets", escalations: "Escalations", customers: "Customers", products: "Products", agents: "Agent Management", reports: "Reports", logs: "Logs", settings: "Settings" };
+function navigateTo(pageId) {
+    const page = getElement(pageId);
+    if (!page || (page.classList.contains("admin-only") && currentUser?.role !== "admin")) return;
+    document.querySelectorAll(".page").forEach(item=>item.classList.toggle("active", item===page));
+    document.querySelectorAll(".nav-item").forEach(item=>item.classList.toggle("active", item.dataset.page===pageId));
+    getElement("page-title").textContent = pageTitles[pageId] || "Dashboard";
+    getElement("page-name").textContent = pageTitles[pageId] || "Dashboard";
+    if (pageId === "logs" && currentUser?.role === "admin") loadAdminLogs();
+}
+
+async function initializeDashboard() {
+    const tasks = [
+        ["stats", async()=>{const d=await fetchAPI("/stats");const s=d.stats||{};getElement("total-conversations-count").textContent=s.total_conversations||0;getElement("open-count").textContent=s.open_conversations||0;getElement("escalated-count").textContent=s.escalated_conversations||0;if(currentUser.role==="admin")getElement("total-customers-count").textContent=s.total_customers||0;}],
+        ["conversations", loadConversations],
+        ["escalations", loadEscalations]
+    ];
+    if(currentUser.role==="admin") tasks.push(["customers",loadCustomers],["products",async()=>{await loadProductCategories();await loadProducts();}],["agents",loadAgents],["logs",loadAdminLogs]);
+    const results=await Promise.allSettled(tasks.map(async([name,task])=>{try{await task();}catch(error){console.error(`Failed to load ${name}:`,error);}}));
+    if(results.some(result=>result.status==="rejected")) console.warn("Some workspace sections could not load.");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    getElement("sign-in-form").addEventListener("submit", handleSignIn);
+    document.querySelectorAll(".availability-choice").forEach(button => button.addEventListener("click", () => confirmAvailability(button)));
+    getElement("availability-sign-out").addEventListener("click", signOut);
+    const passwordInput = getElement("sign-in-password");
+    const passwordToggle = document.querySelector(".password-visibility-toggle");
+    passwordToggle.addEventListener("click", () => {
+        const showingPassword = passwordInput.type === "password";
+        passwordInput.type = showingPassword ? "text" : "password";
+        passwordToggle.setAttribute("aria-pressed", String(showingPassword));
+        passwordToggle.setAttribute("aria-label", showingPassword ? "Hide password" : "Show password");
+    });
+    document.querySelectorAll(".sign-out-button").forEach(button=>button.addEventListener("click",signOut));
+    document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>navigateTo(button.dataset.page)));
+    document.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>navigateTo(button.dataset.go)));
+    getElement("show-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=false;getElement("agent-form").elements.namedItem("username").focus();});
+    getElement("cancel-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=true;getElement("agent-form").reset();});
+    getElement("agent-form").addEventListener("submit",createAgent);
+    getElement("agent-table").addEventListener("click", event => {
+        const button = event.target.closest(".agent-status-toggle");
+        if (button) setAgentStatus(button);
+    });
+    getElement("refresh-logs-button").addEventListener("click", loadAdminLogs);
+    document.querySelectorAll(".report-download").forEach(button => button.addEventListener("click", () => downloadReport(button.dataset.report)));
+    getElement("change-password-form").addEventListener("submit", changeAdminPassword);
+    getElement("add-product-button").addEventListener("click",()=>openProductForm());
+    getElement("cancel-product-button").addEventListener("click",()=>{getElement("product-admin-panel").hidden=true;getElement("product-form").reset();editingProductId=null;});
+    getElement("product-form").addEventListener("submit",saveProduct);
+    getElement("product-table").addEventListener("click",event=>{const button=event.target.closest(".edit-product-button");if(button){const product=products.find(item=>String(item.id)===button.dataset.productId);if(product)openProductForm(product);}});
+    getElement("product-search").addEventListener("input",event=>{const term=event.target.value.toLowerCase().trim();renderProducts(products.filter(item=>[item.product_name,item.model_number,item.product_series,item.description,item.category_name].join(" ").toLowerCase().includes(term)));});
+    getElement("ticket-search").addEventListener("input",filterTickets);
+    getElement("status-filter").addEventListener("change",filterTickets);
+    showSignIn();
+});
+
+function filterTickets() {
+    const term=getElement("ticket-search").value.toLowerCase().trim();
+    const selected=getElement("status-filter").value;
+    renderTickets(conversations.filter(item=>[conversationId(item),customerName(item),item.whatsapp_number,item.latest_message].join(" ").toLowerCase().includes(term)&&(selected==="all"||formatStatus(conversationStatus(item))===formatStatus(selected))),"all-ticket-table");
+}

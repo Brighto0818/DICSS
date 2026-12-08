@@ -1,0 +1,40 @@
+					BACKEND STRUCTURE 
+backend/
+¦
++-- src/
+¦   +-- config/
+¦   ¦   +-- database.js
+¦   ¦   +-- aiConfig.js
+¦   ¦
+¦   +-- controllers/
+¦   ¦   +-- chatController.js
+¦   ¦   +-- whatsappController.js
+¦   ¦
+¦   +-- routes/
+¦   ¦   +-- healthRoutes.js
+¦   ¦   +-- chatRoutes.js
+¦   ¦   +-- whatsappRoutes.js
+¦   ¦
+¦   +-- services/
+¦   ¦   +-- ai/
+¦   ¦   ¦   +-- intentService.js
+¦   ¦   ¦   +-- responseService.js
+¦   ¦   ¦
+¦   ¦   +-- whatsapp/
+¦   ¦   ¦   +-- whatsappService.js
+¦   ¦   ¦
+¦   ¦   +-- escalation/
+¦   ¦   ¦   +-- escalationService.js
+¦   ¦   ¦
+¦   ¦   +-- conversation/
+¦   ¦   ¦   +-- conversationService.js
+¦   ¦   ¦
+¦   ¦   +-- knowledge/
+¦   ¦       +-- knowledgeService.js
+¦   ¦
+¦   +-- server.js
+¦
++-- .env
++-- .gitignore
++-- package.json
++-- package-lock.json

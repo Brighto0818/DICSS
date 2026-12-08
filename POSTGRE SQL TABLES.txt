@@ -1,0 +1,12 @@
+	POSTGRE SQL TABLES
+No.	Table
+1	conversations
+2	customers
+3	escalation_cases
+4	messages
+5	product_aliases
+6	product_categories
+7	product_faqs
+8	product_specifications
+9	products
+10	troubleshooting_guides
