@@ -16,7 +16,11 @@ const {
     searchFAQs
 } = require("../services/knowledgeBaseService");
 
-const { generateAIResponse } = require("../services/ai/aiService");
+const {
+    generateAIResponse,
+    isUrgentSafetyIssue,
+    hasCompletedDiagnostics
+} = require("../services/ai/aiService");
 
 
 // 1. Extract the product ID
@@ -178,19 +182,8 @@ const processIncomingMessage = async ({
         });
     }
 
-    // Escalate human-agent requests
+    // Safety issues and exhausted diagnostics require a real escalation record.
     let escalationCase = null;
-
-    if (detectedIntent === "human_agent") {
-        escalationCase = await createEscalationCase(
-            conversation.id,
-            "Customer explicitly requested a human support agent.",
-            "normal",
-            `Customer message: ${cleanMessage}`
-        );
-    }
-
-    // Prepare response context
     const responseContext = {
         language: detectedLanguage,
         intent: detectedIntent,
@@ -199,62 +192,55 @@ const processIncomingMessage = async ({
         approvedKnowledge
     };
 
-    // Read mock mode reliably
-    const aiMode = (process.env.AI_MODE || "mock")
-        .trim()
-        .toLowerCase();
-
-    console.log("========== DICSS DEBUG ==========");
-    console.log("AI MODE:", JSON.stringify(aiMode));
-    console.log("CONVERSATION ID:", conversation.id);
-    console.log("CUSTOMER MESSAGE:", cleanMessage);
-    console.log("DETECTED INTENT:", detectedIntent);
-
-    // Supply conversation history to mock responder
+    const aiMode = (process.env.AI_MODE || "mock").trim().toLowerCase();
     if (aiMode === "mock") {
-
-        responseContext.conversationHistory =
-            await getTroubleshootingHistory(conversation.id);
-
-        console.log(
-            "CONVERSATION HISTORY:",
-            JSON.stringify(responseContext.conversationHistory, null, 2)
-        );
-
-        const reversedHistory = [
-            ...responseContext.conversationHistory
-        ].reverse();
-
-        const lastBotTurn = reversedHistory.find(
-            item => item.sender_type === "bot"
-        );
-
-        console.log("LAST BOT TURN:", JSON.stringify(lastBotTurn));
-
-        const priorTechnicalIssue = [...reversedHistory].reverse().find(
-            item => item.sender_type === "customer" && item.detected_intent === "technical_support"
-        );
+        responseContext.conversationHistory = await getTroubleshootingHistory(conversation.id);
+        const history = responseContext.conversationHistory;
+        const reversedHistory = [...history].reverse();
+        const lastBotTurn = reversedHistory.find(item => item.sender_type === "bot");
+        const priorTechnicalIssue = [...reversedHistory].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support");
         const previousBotAskedForProduct = /which .*product|what .*product|model (name|number)|product.*model/i.test(lastBotTurn?.message_text || "");
-        const isFollowUp = detectedIntent === "unknown" && priorTechnicalIssue && lastBotTurn && (
+        const followUp = detectedIntent === "unknown" && priorTechnicalIssue && lastBotTurn && (
             lastBotTurn.detected_intent === "technical_support" || previousBotAskedForProduct
         );
-
-        if (isFollowUp) {
+        if (followUp) {
             responseContext.intent = "technical_support";
             responseContext.currentIssue = priorTechnicalIssue.message_text;
-            const identifiedProductFromHistory = [...reversedHistory].reverse().find(
-                item => item.sender_type === "customer" && item.identified_product && item.identified_product !== "unknown"
-            )?.identified_product;
-            if (productDescription === "unknown" && identifiedProductFromHistory) {
-                responseContext.product = identifiedProductFromHistory;
-            }
-            console.log("TROUBLESHOOTING CONTINUATION ACTIVATED");
-            console.log("CURRENT ISSUE:", responseContext.currentIssue);
-        } else {
-            console.log("TROUBLESHOOTING CONTINUATION NOT ACTIVATED");
+            const identifiedProduct = [...reversedHistory].reverse().find(item => item.sender_type === "customer" && item.identified_product && item.identified_product !== "unknown")?.identified_product;
+            if (productDescription === "unknown" && identifiedProduct) responseContext.product = identifiedProduct;
         }
-    } else {
-        console.log("MOCK HISTORY NOT LOADED. CURRENT AI MODE:", aiMode);
+
+        const safetyEscalated = history.some(item => item.sender_type === "bot" && /stop using and charging|escalating this to a d.light support specialist urgently/i.test(item.message_text || ""));
+        responseContext.safetyEscalatedPreviously = safetyEscalated;
+        const previousExhaustedEscalation = history.some(item => item.sender_type === "bot" && /completed the available checks.*escalating this to a d.light support specialist/i.test(item.message_text || ""));
+        const urgentSafetyIssue = isUrgentSafetyIssue(cleanMessage);
+        const diagnosticsComplete = responseContext.intent === "technical_support" && hasCompletedDiagnostics(history);
+        const currentIsNewSafetyEscalation = urgentSafetyIssue && !safetyEscalated;
+        const currentIsNewUnresolvedEscalation = diagnosticsComplete && !previousExhaustedEscalation && !safetyEscalated;
+        responseContext.urgentSafetyIssue = currentIsNewSafetyEscalation || safetyEscalated;
+        responseContext.troubleshootingComplete = currentIsNewUnresolvedEscalation || previousExhaustedEscalation;
+        responseContext.troubleshootingComplete = diagnosticsComplete;
+
+        if (currentIsNewSafetyEscalation || detectedIntent === "human_agent" || currentIsNewUnresolvedEscalation) {
+            const reason = currentIsNewSafetyEscalation
+                ? "URGENT safety concern reported during troubleshooting. Stop routine checks and contact the customer urgently."
+                : detectedIntent === "human_agent"
+                    ? "Customer explicitly requested a human support agent."
+                    : "Approved troubleshooting questions were completed but the customer issue remains unresolved.";
+            escalationCase = await createEscalationCase(
+                conversation.id,
+                reason,
+                currentIsNewSafetyEscalation ? "urgent" : "normal",
+                `Product: ${responseContext.product || productDescription}. Latest customer message: ${cleanMessage}`
+            );
+        }
+    } else if (detectedIntent === "human_agent") {
+        escalationCase = await createEscalationCase(
+            conversation.id,
+            "Customer explicitly requested a human support agent.",
+            "normal",
+            `Customer message: ${cleanMessage}`
+        );
     }
 
     console.log("FINAL RESPONSE INTENT:", responseContext.intent);

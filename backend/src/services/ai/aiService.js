@@ -371,41 +371,78 @@ const getGuideSteps = guide => {
         .filter(Boolean);
 };
 
-const getDiagnosticQuestion = (language, turnIndex = 0) => {
-    const questionSets = {
-        en: [
-            "What indicator light do you currently see on the product?",
-            "When did you first notice this problem?",
-            "Does the problem happen every time you use the product?",
-            "Is the product showing any unusual sound, smell, or heat?"
-        ],
-        sw: [
-            "Ni taa gani ya kiashiria unayoiona kwenye kifaa sasa?",
-            "Uligundua tatizo hili kwa mara ya kwanza lini?",
-            "Tatizo hutokea kila unapokitumia kifaa?",
-            "Kifaa kinatoa sauti, harufu, au joto lisilo la kawaida?"
-        ],
-        sheng: [
-            "Unaona taa gani ya indicator kwa kifaa sai?",
-            "Ulibonga hii shida lini mara ya kwanza?",
-            "Hii shida hutokea kila ukitumia kifaa?",
-            "Kifaa iko na sound, harufu, ama joto weird?"
-        ],
-        mixed: [
-            "Ni indicator light gani unaona kwenye kifaa sasa?",
-            "Ulianza kuona hii tatizo lini?",
-            "Tatizo hutokea kila ukitumia hii device?",
-            "Kifaa kinatoa sound, harufu, ama heat isiyo kawaida?"
-        ]
-    };
-    const questions = questionSets[language] || questionSets.en;
-    return questions[Math.min(turnIndex, questions.length - 1)];
+const DIAGNOSTIC_QUESTIONS = [
+    { id: "indicator", patterns: [/indicator light|indicator|status light/i], en: "What indicator light do you currently see on the product?", sw: "Ni taa gani ya kiashiria unayoiona kwenye kifaa sasa?", sheng: "Unaona taa gani ya indicator kwa kifaa sai?", mixed: "Ni indicator light gani unaona kwenye kifaa sasa?" },
+    { id: "onset", patterns: [/first notice|notice this problem|when did/i], en: "When did you first notice this problem?", sw: "Uligundua tatizo hili kwa mara ya kwanza lini?", sheng: "Ulibonga hii shida lini mara ya kwanza?", mixed: "Ulianza kuona hii tatizo lini?" },
+    { id: "frequency", patterns: [/every time|happen each time|happens every/i], en: "Does the problem happen every time you use the product?", sw: "Tatizo hutokea kila unapokitumia kifaa?", sheng: "Hii shida hutokea kila ukitumia kifaa?", mixed: "Tatizo hutokea kila ukitumia hii device?" },
+    { id: "sound", patterns: [/unusual sound|any sound|noise/i], en: "Have you noticed any unusual sound from the product?", sw: "Umesikia sauti isiyo ya kawaida kutoka kwenye kifaa?", sheng: "Kifaa inatoa sound isiyo kawaida?", mixed: "Umesikia sound isiyo ya kawaida kutoka kwenye kifaa?" },
+    { id: "smell", patterns: [/smell|odor|odour|harufu/i], en: "Have you noticed any unusual smell from the product?", sw: "Umenusa harufu isiyo ya kawaida kutoka kwenye kifaa?", sheng: "Kuna harufu weird kutoka kwa kifaa?", mixed: "Umenusa harufu isiyo ya kawaida kutoka kwenye kifaa?" },
+    { id: "heat", patterns: [/unusual heat|unusually hot|too hot|overheat|joto/i], en: "Does the product feel unusually hot?", sw: "Kifaa kina joto lisilo la kawaida?", sheng: "Kifaa iko moto kuliko kawaida?", mixed: "Kifaa kina heat isiyo ya kawaida?" }
+];
+
+const getAnsweredDiagnostics = history => {
+    const answered = new Set();
+    for (let index = 0; index < history.length; index++) {
+        const bot = history[index];
+        if (bot.sender_type !== "bot") continue;
+        const nextBotIndex = history.findIndex((item, next) => next > index && item.sender_type === "bot");
+        const customer = history.slice(index + 1, nextBotIndex < 0 ? undefined : nextBotIndex)
+            .find(item => item.sender_type === "customer");
+        if (!customer) continue;
+
+        const question = bot.message_text || "";
+        const answer = String(customer.message_text || "").toLowerCase();
+        const isLegacyCombinedSafetyQuestion = /sound.*smell.*heat|smell.*heat/i.test(question);
+        if (isLegacyCombinedSafetyQuestion) {
+            if (/none of (the )?above|nothing|no unusual|hakuna/i.test(answer)) {
+                answered.add("sound"); answered.add("smell"); answered.add("heat");
+            } else {
+                if (/sound|noise|sauti/i.test(answer)) answered.add("sound");
+                if (/smell|odor|odour|harufu/i.test(answer)) answered.add("smell");
+                if (/heat|hot|overheat|joto/i.test(answer)) answered.add("heat");
+            }
+            continue;
+        }
+
+        const diagnostic = DIAGNOSTIC_QUESTIONS.find(item => item.patterns.some(pattern => pattern.test(question)));
+        if (diagnostic) answered.add(diagnostic.id);
+    }
+    return answered;
+};
+
+const getDiagnosticQuestion = (language, history = []) => {
+    const answered = getAnsweredDiagnostics(history);
+    const next = DIAGNOSTIC_QUESTIONS.find(item => !answered.has(item.id));
+    if (!next) return null;
+    return next[language] || next.en;
+};
+
+const hasCompletedDiagnostics = history => getAnsweredDiagnostics(history).size >= DIAGNOSTIC_QUESTIONS.length;
+
+const isUrgentSafetyIssue = message => {
+    const text = String(message || "").toLowerCase();
+    if (/none of (the )?above|nothing|no unusual|hakuna/i.test(text)) return false;
+    const hazards = ["burning smell", "burning odor", "burning odour", "smell", "odor", "odour", "harufu", "smoke", "moshi", "sparks", "spark", "electric shock", "shock", "overheating", "overheat", "too hot"];
+    return hazards.some(hazard => {
+        const index = text.indexOf(hazard);
+        if (index < 0) return false;
+        const clauseStart = Math.max(text.lastIndexOf(",", index), text.lastIndexOf(" but ", index), text.lastIndexOf(" however ", index)) + 1;
+        const prefix = text.slice(clauseStart, index).trim();
+        const suffix = text.slice(index + hazard.length, text.length).split(/[,;.!?]| but | however /i, 1)[0].trim();
+        const negatedBefore = /(?:no|not|never|without|don't|dont|isn't|isnt|hakuna)\s+(?:any\s+)?(?:unusual\s+)?$/i.test(prefix);
+        const negatedAfter = /^(?:is|was|seems?)?\s*(?:not|never|isn't|isnt)\s+(?:unusual|present|there|hot|overheating)/i.test(suffix);
+        return !negatedBefore && !negatedAfter;
+    });
 };
 
 const generateTroubleshootingResponse = (message, context = {}) => {
     const history = context.conversationHistory || [];
     const priorIssue = [...history].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support")?.message_text;
     const currentIssue = context.currentIssue || priorIssue || message;
+    if (context.troubleshootingComplete) {
+        return "We have completed the available checks, but the charging issue is still unresolved. I am escalating this to a D.light support specialist for follow-up.";
+    }
+
     const guide = getTroubleshootingGuide({ ...context, currentIssue });
     const steps = getGuideSteps(guide);
     const stepsAlreadyUsed = history.filter(item => item.sender_type === "bot" && steps.some(step => item.message_text?.startsWith(step))).length;
@@ -414,9 +451,9 @@ const generateTroubleshootingResponse = (message, context = {}) => {
         return `${steps[stepsAlreadyUsed]} What happens after you try that?`;
     }
 
-    const diagnosticTurns = history.filter(item => item.sender_type === "bot" && /indicator light|first notice this problem|every time you use|unusual sound/i.test(item.message_text || "")).length;
-    const questionIndex = Math.max(0, diagnosticTurns);
-    return getDiagnosticQuestion(context.language, questionIndex);
+    const nextQuestion = getDiagnosticQuestion(context.language, history);
+    if (nextQuestion) return nextQuestion;
+    return "We have completed the available checks, but the issue is still unresolved. I am escalating this to a D.light support specialist for follow-up.";
 };
 const isTroubleshootingFollowUp = (intent, history = []) => {
     if (intent !== "unknown" || history.length < 3) return false;
@@ -429,6 +466,13 @@ const isTroubleshootingFollowUp = (intent, history = []) => {
 };
 
 const generateMockResponse = (message, context = {}) => {
+    if (context.safetyEscalatedPreviously) {
+        return "Your safety concern has been sent to a D.light support specialist. Please keep the product switched off and do not use or charge it until they advise you.";
+    }
+    if (context.urgentSafetyIssue || isUrgentSafetyIssue(message)) {
+        return "For your safety, stop using and charging the product now. If you can do so without touching a hot or damaged part, switch it off and disconnect it from power. Move away from it and do not use it again until it has been checked. I am escalating this to a D.light support specialist urgently.";
+    }
+
     const history = context.conversationHistory || [];
     const lastBotMessage = [...history].reverse().find(item => item.sender_type === "bot");
     const continuingTroubleshooting = isTroubleshootingFollowUp(context.intent, history);
@@ -596,5 +640,7 @@ module.exports = {
     generateAIResponse,
     generateMockResponse,
     getGuideSteps,
-    isTroubleshootingFollowUp
+    isTroubleshootingFollowUp,
+    isUrgentSafetyIssue,
+    hasCompletedDiagnostics
 };

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { generateMockResponse, getGuideSteps } = require("./aiService");
+const { generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics } = require("./aiService");
 
 const productContext = {
     language: "en",
@@ -75,6 +75,46 @@ test("technical support with no approved guide asks one question and invents no 
     const reply = generateMockResponse("My solar system has a problem", { intent: "technical_support", product: "Solar Home System", language: "en", approvedKnowledge: [] });
     assert.match(reply, /indicator light/i);
     assert.equal((reply.match(/\?/g) || []).length, 1);
+});
+
+test("the final diagnostic question advances instead of repeating", () => {
+    const history = [];
+    for (const [question, answer] of [
+        ["What indicator light do you currently see on the product?", "RED"],
+        ["When did you first notice this problem?", "TODAY"],
+        ["Does the problem happen every time you use the product?", "Just today"],
+        ["Is the product showing any unusual sound, smell, or heat?", "no sound"],
+        ["Have you noticed any unusual smell from the product?", "none of the above"],
+        ["Does the product feel unusually hot?", "nothing unusual"]
+    ]) {
+        history.push({ sender_type: "bot", message_text: question, detected_intent: "technical_support" });
+        history.push({ sender_type: "customer", message_text: answer, detected_intent: "unknown" });
+    }
+    const next = generateMockResponse("nothing", { intent: "technical_support", product: "D10", language: "en", conversationHistory: history });
+    assert.match(next, /unresolved|escalating/i);
+    assert.equal(hasCompletedDiagnostics(history), true);
+});
+
+test("unusual smell, smoke, sparks, and excess heat are urgent while explicit negatives are not", () => {
+    for (const message of ["I can feel some unusual smell", "there is smoke", "I see sparks", "the unit is too hot"]) {
+        assert.equal(isUrgentSafetyIssue(message), true, message);
+    }
+    for (const message of ["no sound", "no unusual smell", "none of the above", "nothing unusual"]) {
+        assert.equal(isUrgentSafetyIssue(message), false, message);
+    }
+});
+
+test("a safety report stops diagnostics and provides immediate precautionary guidance", () => {
+    const reply = generateMockResponse("i can feel some unusual smell", { intent: "technical_support", product: "D10" });
+    assert.match(reply, /stop using and charging/i);
+    assert.match(reply, /escalating/i);
+    assert.equal((reply.match(/\?/g) || []).length, 0);
+});
+
+test("after safety escalation, later messages do not restart troubleshooting", () => {
+    const reply = generateMockResponse("nothing", { intent: "technical_support", product: "D10", safetyEscalatedPreviously: true });
+    assert.match(reply, /safety concern has been sent/i);
+    assert.doesNotMatch(reply, /indicator light/i);
 });
 
 test("human-agent intent remains an escalation handoff response", () => {
