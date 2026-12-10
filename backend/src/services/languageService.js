@@ -1,56 +1,36 @@
+const LANGUAGE_REQUESTS = [
+    { language: "mixed", patterns: [/\b(mixed language|mix (swahili|kiswahili) and english|kiswahili na english)\b/i] },
+    { language: "sheng", patterns: [/\b(in|using|use|kwa|in this language)\s+sheng\b/i, /\bniambie kwa sheng\b/i] },
+    { language: "sw", patterns: [/\b(in|using|use|kwa|ongea kwa|jibu kwa|nijibu kwa)\s+(swahili|kiswahili)\b/i, /\b(swahili|kiswahili)\s+(please|tafadhali)\b/i] },
+    { language: "en", patterns: [/\b(in|using|use|speak|reply|respond|answer me in)\s+english\b/i, /\benglish please\b/i] }
+];
 
-const detectLanguage = (message) => {
-    if (!message || typeof message !== "string") {
-        return "unknown";
+const detectRequestedLanguage = message => {
+    if (typeof message !== "string") return null;
+    const normalized = message.trim().toLowerCase();
+    for (const request of LANGUAGE_REQUESTS) {
+        if (request.patterns.some(pattern => pattern.test(normalized))) return request.language;
     }
+    return null;
+};
 
-    const text = message.toLowerCase();
+const detectLanguage = message => {
+    if (typeof message !== "string" || !message.trim()) return "unknown";
+    const requested = detectRequestedLanguage(message);
+    if (requested) return requested;
 
-    // Common Kiswahili words
-    const swahiliWords = [
-        "habari", "jambo", "tafadhali", "asante",
-        "sana", "nina", "nataka", "yangu",
-        "yako", "hii", "hiyo", "haifanyi",
-        "haiwaki", "imeharibika", "nisaidie",
-        "naomba", "shida", "vipi", "ndio"
-    ];
+    const words = new Set(message.toLowerCase().match(/[a-z]+/g) || []);
+    const swahiliWords = new Set([
+        "habari", "jambo", "tafadhali", "asante", "sana", "nina", "nataka", "yangu", "yako", "hii", "hiyo", "haifanyi", "haiwaki", "imeharibika", "nisaidie", "naomba", "shida", "vipi", "ndio", "ndiyo", "hapana", "wapi", "lini", "kifaa", "taa", "inawaka", "chaji", "haichaji", "joto", "harufu", "imezima", "imejaa", "unaweza", "na", "ni", "kwa", "ya", "wa", "lakini", "leo", "jana", "sasa", "ndani", "nje"
+    ]);
+    const shengWords = new Set(["niaje", "maze", "manze", "rada", "poa", "fiti", "msee", "uko", "noma", "dem", "budako", "sai", "ajab", "kwani", "form", "vibe"]);
+    const swahiliCount = [...words].filter(word => swahiliWords.has(word)).length;
+    const shengCount = [...words].filter(word => shengWords.has(word)).length;
 
-    // Common Sheng expressions
-    const shengWords = [
-        "niaje", "sasa", "maze", "manze",
-        "rada", "poa", "fiti", "msee",
-        "uko", "rada", "noma", "dem"
-    ];
-
-    // Count language indicators
-    const swahiliCount = swahiliWords.filter(word =>
-        text.includes(word)
-    ).length;
-
-    const shengCount = shengWords.filter(word =>
-        text.includes(word)
-    ).length;
-
-    const hasSwahili = swahiliCount > 0;
-    const hasSheng = shengCount > 0;
-
-    // Identify Sheng where clear Sheng expressions appear
-    if (hasSheng && hasSwahili) {
-        return "mixed";
-    }
-
-    if (hasSheng) {
-        return "sheng";
-    }
-
-    if (hasSwahili) {
-        return "sw";
-    }
-
-    // Default assumption for this first version
+    if (shengCount >= 2 || (shengCount > 0 && swahiliCount > 0)) return "sheng";
+    if (swahiliCount >= 2) return "sw";
+    if (swahiliCount === 1 && words.size > 4) return "mixed";
     return "en";
 };
 
-module.exports = {
-    detectLanguage
-};
+module.exports = { detectLanguage, detectRequestedLanguage };

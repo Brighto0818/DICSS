@@ -1,5 +1,5 @@
 
-const { detectLanguage } = require("../services/languageService");
+const { detectLanguage, detectRequestedLanguage } = require("../services/languageService");
 const { detectIntent } = require("../services/intentService");
 const { identifyProduct } = require("../services/productService");
 
@@ -134,6 +134,7 @@ const processIncomingMessage = async ({
     // Detect language and intent
     const detectedLanguage = detectLanguage(cleanMessage);
     const detectedIntent = detectIntent(cleanMessage);
+    const requestedLanguage = detectRequestedLanguage(cleanMessage);
 
     // Identify product or category
     const identifiedProduct = await identifyProduct(cleanMessage);
@@ -186,6 +187,8 @@ const processIncomingMessage = async ({
     let escalationCase = null;
     const responseContext = {
         language: detectedLanguage,
+        responseLanguage: requestedLanguage || detectedLanguage,
+        requestedLanguage,
         intent: detectedIntent,
         product: productDescription,
         identifiedProductType,
@@ -198,6 +201,9 @@ const processIncomingMessage = async ({
         const history = responseContext.conversationHistory;
         const reversedHistory = [...history].reverse();
         const lastBotTurn = reversedHistory.find(item => item.sender_type === "bot");
+        const priorLanguageRequestMessage = reversedHistory.find(item => item.sender_type === "customer" && detectRequestedLanguage(item.message_text));
+        responseContext.responseLanguage = requestedLanguage || (priorLanguageRequestMessage ? detectRequestedLanguage(priorLanguageRequestMessage.message_text) : detectedLanguage);
+        responseContext.language = responseContext.responseLanguage;
         const priorTechnicalIssue = [...reversedHistory].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support");
         const previousBotAskedForProduct = /which .*product|what .*product|model (name|number)|product.*model/i.test(lastBotTurn?.message_text || "");
         const followUp = detectedIntent === "unknown" && priorTechnicalIssue && lastBotTurn && (

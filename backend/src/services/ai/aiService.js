@@ -29,6 +29,8 @@ Your role is to assist D.light customers professionally.
 
 RULES:
 
+0. Reply in the customer-requested language when specified; otherwise use the effective language from conversation context.
+
 1. Support English, Kiswahili, Sheng and mixed language.
 2. Give clear, polite and helpful answers.
 3. Use only approved product information supplied to you.
@@ -299,6 +301,63 @@ const identifySpecification = (message, specifications) => {
 // 5. GENERATE ANSWER FROM APPROVED KNOWLEDGE
 // ==========================================
 
+const LOCALIZED_MOCK_TEXT = {
+    en: {
+        greeting: "Hello! Welcome to D.light support. How can I help you today?",
+        thanks: "You are welcome. Is there anything else I can help you with?",
+        farewell: "Thank you for contacting D.light support. Goodbye!",
+        identity: "I am DICSS, D.light's customer support assistant. I can help with product information, troubleshooting, payments, orders, and warranty questions. What do you need help with?",
+        general_help: "I am happy to help. What would you like assistance with?",
+        unknown: "I am here to help with your D.light product. What do you need assistance with?",
+        payment_assistance: "I can help with your payment enquiry. What payment issue are you experiencing?",
+        order_tracking: "I can help check your order. What is your order reference number?",
+        warranty_support: "I can help with your warranty enquiry. Which D.light product is this about?",
+        product_information: "I can help with product information. Which D.light product or model would you like to know about?"
+    },
+    sw: {
+        greeting: "Habari! Karibu kwa huduma ya wateja ya D.light. Nikusaidie vipi leo?",
+        thanks: "Karibu. Kuna jambo lingine ninoweza kukusaidia?",
+        farewell: "Asante kwa kuwasiliana na huduma ya D.light. Kwaheri!",
+        identity: "Mimi ni DICSS, msaidizi wa huduma kwa wateja wa D.light. Ninaweza kusaidia kuhusu bidhaa, utatuzi wa matatizo, malipo, oda na dhamana. Unahitaji msaada gani?",
+        general_help: "Niko tayari kusaidia. Unahitaji msaada kuhusu nini?",
+        unknown: "Niko hapa kusaidia kuhusu bidhaa yako ya D.light. Unahitaji msaada gani?",
+        payment_assistance: "Naweza kusaidia kuhusu malipo. Unapata tatizo gani la malipo?",
+        order_tracking: "Naweza kusaidia kufuatilia oda yako. Nambari ya kumbukumbu ya oda ni ipi?",
+        warranty_support: "Naweza kusaidia kuhusu dhamana. Ni bidhaa gani ya D.light unayoulizia?",
+        product_information: "Naweza kusaidia kuhusu taarifa za bidhaa. Ungependa kujua kuhusu bidhaa au modeli gani ya D.light?"
+    },
+    sheng: {
+        greeting: "Niaje! Karibu kwa D.light support. Nikusaidie aje leo?",
+        thanks: "Karibu! Kuna kitu ingine nikusaidie nayo?",
+        farewell: "Asante kwa kucheck na D.light support. Tutaonana!",
+        identity: "Mimi ni DICSS, customer support assistant wa D.light. Naeza kusaidia na bidhaa, troubleshooting, malipo, orders na warranty. Unahitaji help gani?",
+        general_help: "Niko hapa kusaidia. Unataka nikusaidie na nini?",
+        unknown: "Niko hapa kusaidia na product yako ya D.light. Unahitaji help gani?",
+        payment_assistance: "Naweza kusaidia na payment issue. Kuna shida gani na malipo?",
+        order_tracking: "Naweza kusaidia kufuatilia order. Reference number yako ni gani?",
+        warranty_support: "Naweza kusaidia na warranty. Ni product gani ya D.light unamaanisha?",
+        product_information: "Naweza kusaidia na product info. Unataka kujua kuhusu product au model gani ya D.light?"
+    },
+    mixed: {
+        greeting: "Habari! Karibu kwa D.light support. How can I help you today?",
+        thanks: "Karibu, you are welcome. Nikusaidie na kitu kingine?",
+        farewell: "Asante kwa contacting D.light support. Goodbye!",
+        identity: "Mimi ni DICSS, D.light customer support assistant. I can help with products, troubleshooting, payments, orders na warranty. Unahitaji msaada gani?",
+        general_help: "Niko hapa kukusaidia. What do you need help with?",
+        unknown: "I am here kusaidia kuhusu product yako ya D.light. What do you need help with?",
+        payment_assistance: "Naweza kusaidia with your payment enquiry. Unapata shida gani ya malipo?",
+        order_tracking: "Naweza help kufuatilia order yako. What is your order reference?",
+        warranty_support: "Naweza kusaidia kuhusu warranty. Which D.light product is this about?",
+        product_information: "Naweza help with product information. Which D.light product or model unamaanisha?"
+    }
+};
+
+const getLocalizedResponse = (intent, context = {}) => {
+    const language = context.responseLanguage || context.language || "en";
+    const responses = LOCALIZED_MOCK_TEXT[language] || LOCALIZED_MOCK_TEXT.en;
+    return responses[intent] || LOCALIZED_MOCK_TEXT.en[intent] || LOCALIZED_MOCK_TEXT.en.unknown;
+};
+
 const answerFromSpecifications = (message, context) => {
 
     const productKnowledge = extractProductKnowledge(context);
@@ -466,6 +525,10 @@ const isTroubleshootingFollowUp = (intent, history = []) => {
 };
 
 const generateMockResponse = (message, context = {}) => {
+    if (["greeting", "thanks", "farewell", "identity", "general_help"].includes(context.intent)) {
+        return getLocalizedResponse(context.intent, context);
+    }
+
     if (context.safetyEscalatedPreviously) {
         return "Your safety concern has been sent to a D.light support specialist. Please keep the product switched off and do not use or charge it until they advise you.";
     }
@@ -580,7 +643,9 @@ const generateAIResponse = async (message, context = {}) => {
             const customerContext = {
 
                 detectedLanguage:
-                    context.language || "unknown",
+                    context.responseLanguage || context.language || "unknown",
+
+                requestedLanguage: context.requestedLanguage || null,
 
                 detectedIntent:
                     context.intent || "unknown",
@@ -639,6 +704,7 @@ ${message}
 module.exports = {
     generateAIResponse,
     generateMockResponse,
+    getLocalizedResponse,
     getGuideSteps,
     isTroubleshootingFollowUp,
     isUrgentSafetyIssue,

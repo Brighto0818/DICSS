@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics } = require("./aiService");
+const { generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics, getLocalizedResponse } = require("./aiService");
+const { detectIntent } = require("../intentService");
+const { detectLanguage, detectRequestedLanguage } = require("../languageService");
 
 const productContext = {
     language: "en",
@@ -115,6 +117,58 @@ test("after safety escalation, later messages do not restart troubleshooting", (
     const reply = generateMockResponse("nothing", { intent: "technical_support", product: "D10", safetyEscalatedPreviously: true });
     assert.match(reply, /safety concern has been sent/i);
     assert.doesNotMatch(reply, /indicator light/i);
+});
+
+test("recognizes common conversational intents", () => {
+    assert.equal(detectIntent("Hello DICSS"), "greeting");
+    assert.equal(detectIntent("Asante sana"), "thanks");
+    assert.equal(detectIntent("Goodbye"), "farewell");
+    assert.equal(detectIntent("Who are you?"), "identity");
+    assert.equal(detectIntent("Help me"), "general_help");
+});
+
+test("detects requested response language and uses it for localized greeting", () => {
+    assert.equal(detectRequestedLanguage("Please reply in Kiswahili"), "sw");
+    assert.equal(detectLanguage("Please reply in Kiswahili"), "sw");
+    const reply = getLocalizedResponse("greeting", { language: "en", responseLanguage: "sw" });
+    assert.match(reply, /Habari/);
+});
+
+test("detects ordinary Kiswahili and Sheng messages more reliably", () => {
+    assert.equal(detectLanguage("D10 yangu haiwaki leo"), "sw");
+    assert.equal(detectLanguage("Niaje maze, D10 haichaji sai"), "sheng");
+});
+
+test("mock general intents respond in selected language", () => {
+    const reply = generateMockResponse("Hello DICSS", { intent: "greeting", language: "en", responseLanguage: "sw" });
+    assert.match(reply, /Habari/);
+});
+
+test("common greeting, thanks, farewell, identity, and general-help intents are detected", () => {
+    assert.equal(detectIntent("Hello DICSS"), "greeting");
+    assert.equal(detectIntent("Asante sana"), "thanks");
+    assert.equal(detectIntent("Goodbye"), "farewell");
+    assert.equal(detectIntent("Who are you?"), "identity");
+    assert.equal(detectIntent("Help me"), "general_help");
+});
+
+test("explicit language request controls the reply language", () => {
+    const request = "Please reply in Kiswahili";
+    assert.equal(detectRequestedLanguage(request), "sw");
+    assert.equal(detectLanguage(request), "sw");
+    const reply = generateMockResponse("Hello DICSS", { intent: "greeting", language: "en", responseLanguage: "sw" });
+    assert.match(reply, /Habari/);
+});
+
+test("language detection handles common Kiswahili and Sheng product messages", () => {
+    assert.equal(detectLanguage("D10 yangu haiwaki leo"), "sw");
+    assert.equal(detectLanguage("Niaje maze, D10 haichaji sai"), "sheng");
+});
+
+test("general mock responses are available in Kiswahili, Sheng, and mixed language", () => {
+    assert.match(getLocalizedResponse("thanks", { language: "sw" }), /Karibu/);
+    assert.match(getLocalizedResponse("greeting", { language: "sheng" }), /Niaje/);
+    assert.match(getLocalizedResponse("general_help", { language: "mixed" }), /help/);
 });
 
 test("human-agent intent remains an escalation handoff response", () => {
