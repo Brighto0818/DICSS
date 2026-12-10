@@ -688,6 +688,9 @@ td {
     .auth-card { padding: 25px 20px; }
     .sign-out-button { padding: 6px; font-size: 10px; }
 }/* Admin tools */
+.header-actions { display: flex; gap: 8px; align-items: center; }
+.guide-product-select { display: flex; flex: 1; flex-direction: column; gap: 6px; color: #596579; font-size: 11px; font-weight: 600; }
+.guide-product-select select { padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; background: white; font-size: 12px; }
 .report-download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .report-download-grid .secondary-button { min-height: 48px; text-align: left; }
 .agent-status-toggle { min-width: 74px; }

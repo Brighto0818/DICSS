@@ -9,15 +9,7 @@ services:
     envVars:
       - key: JWT_SECRET
         sync: false
-      - key: DB_HOST
-        sync: false
-      - key: DB_PORT
-        sync: false
-      - key: DB_NAME
-        sync: false
-      - key: DB_USER
-        sync: false
-      - key: DB_PASSWORD
+      - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
         sync: false

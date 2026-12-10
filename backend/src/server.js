@@ -20,7 +20,7 @@ const app = express();
 
 // Server configuration
 const PORT = Number(process.env.PORT || 5000);
-const HOST = "0.0.0.0";
+const HOST = process.env.HOST || "0.0.0.0";
 
 // Ensure authentication secret exists
 if (!process.env.JWT_SECRET) {

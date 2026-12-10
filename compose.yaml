@@ -1,0 +1,36 @@
+services:
+  dicss-backend:
+    build:
+      context: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      PORT: 5000
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      FRONTEND_URL: http://localhost:5500,http://127.0.0.1:5500
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  dicss-frontend:
+    build:
+      context: ./frontend
+    environment:
+      FRONTEND_HOST: 0.0.0.0
+      FRONTEND_PORT: 5500
+      API_HOST: dicss-backend
+      API_PORT: 5000
+    ports:
+      - "5500:5500"
+    depends_on:
+      dicss-backend:
+        condition: service_healthy
+    restart: unless-stopped

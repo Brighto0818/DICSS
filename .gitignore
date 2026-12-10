@@ -1,2 +1,18 @@
+# Local environment secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
-/backend/.env
+# Dependencies and generated files
+**/node_modules/
+logs/
+*.log
+coverage/
+
+# Local Neon tooling and temporary files
+backend/neon.ts
+backend/.neon/
+backend/restore-neon.js

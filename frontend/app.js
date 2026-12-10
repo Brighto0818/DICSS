@@ -169,12 +169,91 @@ async function loadProducts() {
     const data = await fetchAPI("/products");
     products = data.products || [];
     renderProducts();
+    const guideSelect = getElement("guide-product-select");
+    if (guideSelect) {
+        const selected = guideSelect.value;
+        guideSelect.innerHTML = '<option value="">Choose product</option>' + products.map(product => `<option value="${escapeHTML(product.id)}">${escapeHTML(product.product_name)}${product.model_number ? ` (${escapeHTML(product.model_number)})` : ""}</option>`).join("");
+        if (products.some(product => String(product.id) === selected)) guideSelect.value = selected;
+    }
 }
 function renderProducts(rows = products) {
     const body = getElement("product-table");
     if (!rows.length) { body.innerHTML = '<tr><td colspan="7">No products found.</td></tr>'; return; }
     body.innerHTML = rows.map(item=>`<tr><td>#${escapeHTML(item.id)}</td><td>${escapeHTML(item.product_name||"N/A")}</td><td>${escapeHTML(item.model_number||"N/A")}</td><td>${escapeHTML(item.category_name||"N/A")}</td><td>${escapeHTML(item.product_series||"N/A")}</td><td class="product-description-cell">${escapeHTML(item.description||"No description")}</td><td><button class="secondary-button edit-product-button" type="button" data-product-id="${escapeHTML(item.id)}">Edit</button></td></tr>`).join("");
 }
+async function loadProductGuides() {
+    const productId = getElement("guide-product-select").value;
+    const body = getElement("guide-table");
+    getElement("add-guide-button").disabled = !productId;
+    if (!productId) {
+        body.innerHTML = '<tr><td colspan="4">Choose a product to see its guides.</td></tr>';
+        return;
+    }
+    body.innerHTML = '<tr><td colspan="4">Loading guides...</td></tr>';
+    try {
+        const result = await fetchAdmin(`/troubleshooting-guides?product_id=${encodeURIComponent(productId)}`);
+        body.innerHTML = result.guides.length ? result.guides.map(guide => `<tr><td>${escapeHTML(guide.issue_title)}</td><td>${escapeHTML(statusLabel(guide.approval_status || "pending"))}</td><td class="product-description-cell">${escapeHTML(guide.troubleshooting_steps)}</td><td><button class="secondary-button edit-guide-button" type="button" data-guide-id="${escapeHTML(guide.id)}">Edit</button> <button class="secondary-button delete-guide-button" type="button" data-guide-id="${escapeHTML(guide.id)}">Delete</button></td></tr>`).join("") : '<tr><td colspan="4">No guides for this product yet.</td></tr>';
+    } catch (error) {
+        body.innerHTML = `<tr><td colspan="4">${escapeHTML(error.message)}</td></tr>`;
+    }
+}
+
+function openGuideForm(guide = null) {
+    const form = getElement("guide-form");
+    form.reset();
+    form.hidden = false;
+    form.elements.namedItem("guide_id").value = guide?.id || "";
+    form.elements.namedItem("issue_title").value = guide?.issue_title || "";
+    form.elements.namedItem("issue_description").value = guide?.issue_description || "";
+    form.elements.namedItem("troubleshooting_steps").value = guide?.troubleshooting_steps || "";
+    form.elements.namedItem("approval_status").value = guide?.approval_status || "pending";
+    form.elements.namedItem("issue_title").focus();
+}
+
+async function saveTroubleshootingGuide(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    const guideId = values.guide_id;
+    delete values.guide_id;
+    values.product_id = Number(getElement("guide-product-select").value);
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+        const result = await fetchAdmin(guideId ? `/troubleshooting-guides/${encodeURIComponent(guideId)}` : "/troubleshooting-guides", {
+            method: guideId ? "PUT" : "POST",
+            body: JSON.stringify(values)
+        });
+        showFeedback("guide-feedback", result.message, "success");
+        form.reset();
+        form.hidden = true;
+        await loadProductGuides();
+    } catch (error) {
+        showFeedback("guide-feedback", error.message, "error");
+    } finally {
+        submit.disabled = false;
+    }
+}
+
+async function handleGuideTableClick(event) {
+    const editButton = event.target.closest(".edit-guide-button");
+    const deleteButton = event.target.closest(".delete-guide-button");
+    if (!editButton && !deleteButton) return;
+    const guideId = (editButton || deleteButton).dataset.guideId;
+    try {
+        const result = await fetchAdmin(`/troubleshooting-guides?product_id=${encodeURIComponent(getElement("guide-product-select").value)}`);
+        const guide = result.guides.find(item => String(item.id) === guideId);
+        if (!guide) throw new Error("Troubleshooting guide was not found.");
+        if (editButton) return openGuideForm(guide);
+        if (!window.confirm(`Delete the troubleshooting guide "${guide.issue_title}"?`)) return;
+        await fetchAdmin(`/troubleshooting-guides/${encodeURIComponent(guideId)}`, { method: "DELETE" });
+        showFeedback("guide-feedback", "Troubleshooting guide deleted.", "success");
+        await loadProductGuides();
+    } catch (error) {
+        showFeedback("guide-feedback", error.message, "error");
+    }
+}
+
 async function loadProductCategories() {
     const data = await fetchAPI("/product-categories");
     getElement("product-form").elements.namedItem("category_id").innerHTML = '<option value="">Select category</option>'+data.categories.map(category=>`<option value="${escapeHTML(category.id)}">${escapeHTML(category.category_name)}</option>`).join("");
@@ -334,6 +413,13 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".report-download").forEach(button => button.addEventListener("click", () => downloadReport(button.dataset.report)));
     getElement("change-password-form").addEventListener("submit", changeAdminPassword);
     getElement("add-product-button").addEventListener("click",()=>openProductForm());
+    getElement("manage-guides-button").addEventListener("click",()=>{getElement("guide-admin-panel").hidden=false;loadProductGuides();});
+    getElement("close-guides-button").addEventListener("click",()=>{getElement("guide-admin-panel").hidden=true;getElement("guide-form").hidden=true;});
+    getElement("guide-product-select").addEventListener("change",loadProductGuides);
+    getElement("add-guide-button").addEventListener("click",()=>openGuideForm());
+    getElement("cancel-guide-button").addEventListener("click",()=>{getElement("guide-form").reset();getElement("guide-form").hidden=true;});
+    getElement("guide-form").addEventListener("submit",saveTroubleshootingGuide);
+    getElement("guide-table").addEventListener("click",handleGuideTableClick);
     getElement("cancel-product-button").addEventListener("click",()=>{getElement("product-admin-panel").hidden=true;getElement("product-form").reset();editingProductId=null;});
     getElement("product-form").addEventListener("submit",saveProduct);
     getElement("product-table").addEventListener("click",event=>{const button=event.target.closest(".edit-product-button");if(button){const product=products.find(item=>String(item.id)===button.dataset.productId);if(product)openProductForm(product);}});

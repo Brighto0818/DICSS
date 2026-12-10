@@ -127,9 +127,24 @@ const getRecentMessages = async (
     }
 };
 
+const getTroubleshootingHistory = async (conversationId, limit = 20) => {
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+        throw new Error("A valid conversation ID is required.");
+    }
+    const result = await pool.query(
+        `SELECT sender_type, message_text, detected_intent, identified_product
+         FROM messages
+         WHERE conversation_id = $1
+         ORDER BY sent_at DESC, id DESC
+         LIMIT $2`,
+        [conversationId, limit]
+    );
+    return result.rows.reverse();
+};
 // Export message management functions
 module.exports = {
     saveMessage,
     getConversationMessages,
-    getRecentMessages
+    getRecentMessages,
+    getTroubleshootingHistory
 };

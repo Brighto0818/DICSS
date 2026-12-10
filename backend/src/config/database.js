@@ -1,8 +1,20 @@
-
 const { Pool } = require("pg");
 require("dotenv").config();
 
-// Connect to Neon PostgreSQL
+let databaseHost = "unknown";
+
+try {
+    const databaseUrl = process.env.DATABASE_URL;
+
+    if (databaseUrl) {
+        databaseHost = new URL(databaseUrl).hostname;
+    }
+} catch (error) {
+    console.error("DATABASE_URL format is invalid.");
+}
+
+console.log("DICSS database host:", databaseHost);
+
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: {
@@ -10,14 +22,12 @@ const pool = new Pool({
     }
 });
 
-// Check database connection
 pool.on("connect", () => {
     console.log("Connected to Neon PostgreSQL database");
 });
 
-// Handle database errors
 pool.on("error", (error) => {
-    console.error("Unexpected PostgreSQL error:", error);
+    console.error("Unexpected PostgreSQL error:", error.message);
 });
 
 module.exports = pool;

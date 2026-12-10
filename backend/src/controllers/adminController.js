@@ -67,6 +67,86 @@ const getAdminLogs = async (req, res) => {
     }
 };
 
+const getTroubleshootingGuides = async (req, res) => {
+    try {
+        const productId = Number(req.query.product_id);
+        if (!Number.isInteger(productId) || productId < 1) {
+            return res.status(400).json({ success: false, message: "Choose a valid product." });
+        }
+        const result = await pool.query(`
+            SELECT id, product_id, issue_title, issue_description, troubleshooting_steps,
+                   approval_status, created_at, updated_at
+            FROM troubleshooting_guides
+            WHERE product_id = $1
+            ORDER BY issue_title, id
+        `, [productId]);
+        return res.json({ success: true, count: result.rowCount, guides: result.rows });
+    } catch (error) {
+        console.error("Troubleshooting Guide List Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to retrieve troubleshooting guides." });
+    }
+};
+
+const saveTroubleshootingGuide = async (req, res) => {
+    try {
+        const guideId = req.params.id ? Number(req.params.id) : null;
+        const productId = Number(req.body.product_id);
+        const issueTitle = typeof req.body.issue_title === "string" ? req.body.issue_title.trim() : "";
+        const issueDescription = typeof req.body.issue_description === "string" ? req.body.issue_description.trim() : "";
+        const steps = typeof req.body.troubleshooting_steps === "string" ? req.body.troubleshooting_steps.trim() : "";
+        const approvalStatus = req.body.approval_status === "approved" ? "approved" : "pending";
+
+        if (guideId !== null && (!Number.isInteger(guideId) || guideId < 1)) {
+            return res.status(400).json({ success: false, message: "Invalid guide ID." });
+        }
+        if (!Number.isInteger(productId) || productId < 1 || !issueTitle || !steps) {
+            return res.status(400).json({ success: false, message: "Product, issue title, and troubleshooting steps are required." });
+        }
+        if (issueTitle.length > 200) {
+            return res.status(400).json({ success: false, message: "Issue title must be 200 characters or fewer." });
+        }
+
+        const product = await pool.query("SELECT id FROM products WHERE id = $1", [productId]);
+        if (!product.rowCount) return res.status(400).json({ success: false, message: "Selected product was not found." });
+
+        const result = guideId === null
+            ? await pool.query(`
+                INSERT INTO troubleshooting_guides
+                    (product_id, issue_title, issue_description, troubleshooting_steps, approval_status)
+                VALUES ($1, $2, $3, $4, $5)
+                RETURNING id, product_id, issue_title, issue_description, troubleshooting_steps, approval_status, created_at, updated_at
+            `, [productId, issueTitle, issueDescription || null, steps, approvalStatus])
+            : await pool.query(`
+                UPDATE troubleshooting_guides
+                SET product_id = $1, issue_title = $2, issue_description = $3,
+                    troubleshooting_steps = $4, approval_status = $5, updated_at = CURRENT_TIMESTAMP
+                WHERE id = $6
+                RETURNING id, product_id, issue_title, issue_description, troubleshooting_steps, approval_status, created_at, updated_at
+            `, [productId, issueTitle, issueDescription || null, steps, approvalStatus, guideId]);
+
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Troubleshooting guide was not found." });
+        await writeAudit(req, guideId === null ? "troubleshooting_guide.created" : "troubleshooting_guide.updated", { guide_id: result.rows[0].id, product_id: productId, approval_status: approvalStatus });
+        return res.status(guideId === null ? 201 : 200).json({ success: true, message: `Troubleshooting guide ${guideId === null ? "created" : "updated"}.`, guide: result.rows[0] });
+    } catch (error) {
+        console.error("Troubleshooting Guide Save Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to save troubleshooting guide." });
+    }
+};
+
+const deleteTroubleshootingGuide = async (req, res) => {
+    try {
+        const guideId = Number(req.params.id);
+        if (!Number.isInteger(guideId) || guideId < 1) return res.status(400).json({ success: false, message: "Invalid guide ID." });
+        const result = await pool.query("DELETE FROM troubleshooting_guides WHERE id = $1 RETURNING id, product_id, issue_title", [guideId]);
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Troubleshooting guide was not found." });
+        await writeAudit(req, "troubleshooting_guide.deleted", { guide_id: guideId, product_id: result.rows[0].product_id });
+        return res.json({ success: true, message: "Troubleshooting guide deleted." });
+    } catch (error) {
+        console.error("Troubleshooting Guide Delete Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to delete troubleshooting guide." });
+    }
+};
+
 const reportQueries = {
     conversations: `SELECT c.id AS conversation_id, cu.customer_name, cu.whatsapp_number, c.conversation_status, c.assigned_agent, c.channel, c.started_at, c.closed_at FROM conversations c LEFT JOIN customers cu ON cu.id = c.customer_id ORDER BY c.started_at DESC`,
     escalations: `SELECT e.id AS escalation_id, e.conversation_id, cu.customer_name, cu.whatsapp_number, e.escalation_reason, e.priority, e.case_status, e.ai_summary, e.assigned_agent, e.created_at, e.resolved_at FROM escalation_cases e LEFT JOIN conversations c ON c.id=e.conversation_id LEFT JOIN customers cu ON cu.id=c.customer_id ORDER BY e.created_at DESC`,
@@ -99,4 +179,4 @@ const downloadReport = async (req, res) => {
     }
 };
 
-module.exports = { changeAdminPassword, setAgentStatus, getAdminLogs, downloadReport };
+module.exports = { changeAdminPassword, setAgentStatus, getAdminLogs, downloadReport, getTroubleshootingGuides, saveTroubleshootingGuide, deleteTroubleshootingGuide };

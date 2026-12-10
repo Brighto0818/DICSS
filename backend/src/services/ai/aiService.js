@@ -341,12 +341,103 @@ const answerFromSpecifications = (message, context) => {
 // 6. GENERATE MOCK RESPONSES
 // ==========================================
 
+const getTroubleshootingGuide = context => {
+    const guides = extractProductKnowledge(context)?.troubleshootingGuides || [];
+    if (!guides.length) return null;
+
+    const words = String(context.currentIssue || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+    const ranked = guides.map(guide => {
+        const searchableText = `${guide.issue_title || ""} ${guide.issue_description || ""}`.toLowerCase();
+        return { guide, score: words.reduce((score, word) => score + Number(searchableText.includes(word)), 0) };
+    }).sort((a, b) => b.score - a.score);
+    return ranked[0]?.score > 0 ? ranked[0].guide : null;
+};
+
+const getGuideSteps = guide => {
+    const raw = guide?.troubleshooting_steps;
+    if (Array.isArray(raw)) return raw.map(step => String(step).trim()).filter(Boolean);
+    if (raw && typeof raw === "object") return Object.values(raw).map(step => String(step).trim()).filter(Boolean);
+    if (typeof raw !== "string" || !raw.trim()) return [];
+
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(step => String(step).trim()).filter(Boolean);
+    } catch {
+        // Approved guide steps may also be plain text.
+    }
+
+    return raw.split(/\r?\n|\s*;\s*/)
+        .map(step => step.replace(/^\s*(?:(?:step\s*)?\d+[.)-]|[-*•])\s*/i, "").trim())
+        .filter(Boolean);
+};
+
+const getDiagnosticQuestion = (language, turnIndex = 0) => {
+    const questionSets = {
+        en: [
+            "What indicator light do you currently see on the product?",
+            "When did you first notice this problem?",
+            "Does the problem happen every time you use the product?",
+            "Is the product showing any unusual sound, smell, or heat?"
+        ],
+        sw: [
+            "Ni taa gani ya kiashiria unayoiona kwenye kifaa sasa?",
+            "Uligundua tatizo hili kwa mara ya kwanza lini?",
+            "Tatizo hutokea kila unapokitumia kifaa?",
+            "Kifaa kinatoa sauti, harufu, au joto lisilo la kawaida?"
+        ],
+        sheng: [
+            "Unaona taa gani ya indicator kwa kifaa sai?",
+            "Ulibonga hii shida lini mara ya kwanza?",
+            "Hii shida hutokea kila ukitumia kifaa?",
+            "Kifaa iko na sound, harufu, ama joto weird?"
+        ],
+        mixed: [
+            "Ni indicator light gani unaona kwenye kifaa sasa?",
+            "Ulianza kuona hii tatizo lini?",
+            "Tatizo hutokea kila ukitumia hii device?",
+            "Kifaa kinatoa sound, harufu, ama heat isiyo kawaida?"
+        ]
+    };
+    const questions = questionSets[language] || questionSets.en;
+    return questions[Math.min(turnIndex, questions.length - 1)];
+};
+
+const generateTroubleshootingResponse = (message, context = {}) => {
+    const history = context.conversationHistory || [];
+    const priorIssue = [...history].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support")?.message_text;
+    const currentIssue = context.currentIssue || priorIssue || message;
+    const guide = getTroubleshootingGuide({ ...context, currentIssue });
+    const steps = getGuideSteps(guide);
+    const stepsAlreadyUsed = history.filter(item => item.sender_type === "bot" && steps.some(step => item.message_text?.startsWith(step))).length;
+
+    if (steps.length && stepsAlreadyUsed < steps.length) {
+        return `${steps[stepsAlreadyUsed]} What happens after you try that?`;
+    }
+
+    const diagnosticTurns = history.filter(item => item.sender_type === "bot" && /indicator light|first notice this problem|every time you use|unusual sound/i.test(item.message_text || "")).length;
+    const questionIndex = Math.max(0, diagnosticTurns);
+    return getDiagnosticQuestion(context.language, questionIndex);
+};
+const isTroubleshootingFollowUp = (intent, history = []) => {
+    if (intent !== "unknown" || history.length < 3) return false;
+    const lastBotIndex = history.findLastIndex(item => item.sender_type === "bot");
+    if (lastBotIndex < 0) return false;
+    const priorIssueIndex = history.findLastIndex((item, index) => index < lastBotIndex && item.sender_type === "customer" && item.detected_intent === "technical_support");
+    if (priorIssueIndex < 0) return false;
+    const previousBot = history[lastBotIndex];
+    return previousBot.detected_intent === "technical_support" || /which .*product|what .*product|model (name|number)|product.*model/i.test(previousBot.message_text || "");
+};
+
 const generateMockResponse = (message, context = {}) => {
-
-    const intent = context.intent || "unknown";
-
-    const product = context.product || "unknown";
-
+    const history = context.conversationHistory || [];
+    const lastBotMessage = [...history].reverse().find(item => item.sender_type === "bot");
+    const continuingTroubleshooting = isTroubleshootingFollowUp(context.intent, history);
+    const intent = continuingTroubleshooting ? "technical_support" : (context.intent || "unknown");
+    const priorCustomerTurn = [...history].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support");
+    const product = context.product && context.product !== "unknown"
+        ? context.product
+        : (continuingTroubleshooting ? priorCustomerTurn?.identified_product : null) || "unknown";
+    if (continuingTroubleshooting) context.currentIssue = context.currentIssue || priorCustomerTurn?.message_text || message;
 
     // Human agent requests
     if (intent === "human_agent") {
@@ -355,37 +446,21 @@ const generateMockResponse = (message, context = {}) => {
     }
 
 
-    // Product knowledge
-    if (
-        context.approvedKnowledge &&
-        context.approvedKnowledge.length > 0
-    ) {
-
-        const knowledgeAnswer = answerFromSpecifications(
-            message,
-            context
-        );
-
-        if (knowledgeAnswer) {
-            return knowledgeAnswer;
+    // Technical support: use one approved step per turn, or ask one focused question.
+    if (intent === "technical_support") {
+        if (context.identifiedProductType === "category") {
+            return "I understand which type of D.light product you have. What model name or number is printed on it?";
         }
+        if (product === "unknown") {
+            return "I am sorry you are having trouble. Which D.light product is affected?";
+        }
+        return generateTroubleshootingResponse(message, context);
     }
 
-
-    // Technical support
-    if (intent === "technical_support") {
-
-        if (context.identifiedProductType === "category") {
-
-            return "Thank you for contacting D.light support. We understand that you have a Solar Home System. Could you please tell us its model, such as D10, D10 Neo, D100 or D200? If you do not know the model, please describe the product and we will help identify it.";
-        }
-
-        if (product !== "unknown") {
-
-            return `Thank you for contacting D.light support. We have identified your product as ${product}. Please describe the problem you are experiencing so we can assist you.`;
-        }
-
-        return "Thank you for contacting D.light support. Please tell us which D.light product you are using. If you do not know its model, describe the product or share a picture so we can help identify it.";
+    // Approved specifications can answer product-information questions.
+    if (intent !== "technical_support" && context.approvedKnowledge?.length) {
+        const knowledgeAnswer = answerFromSpecifications(message, context);
+        if (knowledgeAnswer) return knowledgeAnswer;
     }
 
 
@@ -518,5 +593,8 @@ ${message}
 // ==========================================
 
 module.exports = {
-    generateAIResponse
+    generateAIResponse,
+    generateMockResponse,
+    getGuideSteps,
+    isTroubleshootingFollowUp
 };

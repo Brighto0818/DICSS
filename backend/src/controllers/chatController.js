@@ -5,7 +5,10 @@ const { identifyProduct } = require("../services/productService");
 
 const { getOrCreateCustomer } = require("../services/customerService");
 const { getOrCreateConversation } = require("../services/conversationService");
-const { saveMessage } = require("../services/messageService");
+const {
+    saveMessage,
+    getTroubleshootingHistory
+} = require("../services/messageService");
 const { createEscalationCase } = require("../services/escalationService");
 
 const {
@@ -187,16 +190,80 @@ const processIncomingMessage = async ({
         );
     }
 
+    // Prepare response context
+    const responseContext = {
+        language: detectedLanguage,
+        intent: detectedIntent,
+        product: productDescription,
+        identifiedProductType,
+        approvedKnowledge
+    };
+
+    // Read mock mode reliably
+    const aiMode = (process.env.AI_MODE || "mock")
+        .trim()
+        .toLowerCase();
+
+    console.log("========== DICSS DEBUG ==========");
+    console.log("AI MODE:", JSON.stringify(aiMode));
+    console.log("CONVERSATION ID:", conversation.id);
+    console.log("CUSTOMER MESSAGE:", cleanMessage);
+    console.log("DETECTED INTENT:", detectedIntent);
+
+    // Supply conversation history to mock responder
+    if (aiMode === "mock") {
+
+        responseContext.conversationHistory =
+            await getTroubleshootingHistory(conversation.id);
+
+        console.log(
+            "CONVERSATION HISTORY:",
+            JSON.stringify(responseContext.conversationHistory, null, 2)
+        );
+
+        const reversedHistory = [
+            ...responseContext.conversationHistory
+        ].reverse();
+
+        const lastBotTurn = reversedHistory.find(
+            item => item.sender_type === "bot"
+        );
+
+        console.log("LAST BOT TURN:", JSON.stringify(lastBotTurn));
+
+        const priorTechnicalIssue = [...reversedHistory].reverse().find(
+            item => item.sender_type === "customer" && item.detected_intent === "technical_support"
+        );
+        const previousBotAskedForProduct = /which .*product|what .*product|model (name|number)|product.*model/i.test(lastBotTurn?.message_text || "");
+        const isFollowUp = detectedIntent === "unknown" && priorTechnicalIssue && lastBotTurn && (
+            lastBotTurn.detected_intent === "technical_support" || previousBotAskedForProduct
+        );
+
+        if (isFollowUp) {
+            responseContext.intent = "technical_support";
+            responseContext.currentIssue = priorTechnicalIssue.message_text;
+            const identifiedProductFromHistory = [...reversedHistory].reverse().find(
+                item => item.sender_type === "customer" && item.identified_product && item.identified_product !== "unknown"
+            )?.identified_product;
+            if (productDescription === "unknown" && identifiedProductFromHistory) {
+                responseContext.product = identifiedProductFromHistory;
+            }
+            console.log("TROUBLESHOOTING CONTINUATION ACTIVATED");
+            console.log("CURRENT ISSUE:", responseContext.currentIssue);
+        } else {
+            console.log("TROUBLESHOOTING CONTINUATION NOT ACTIVATED");
+        }
+    } else {
+        console.log("MOCK HISTORY NOT LOADED. CURRENT AI MODE:", aiMode);
+    }
+
+    console.log("FINAL RESPONSE INTENT:", responseContext.intent);
+    console.log("=================================");
+
     // Generate chatbot response
     const aiResponse = await generateAIResponse(
         cleanMessage,
-        {
-            language: detectedLanguage,
-            intent: detectedIntent,
-            product: productDescription,
-            identifiedProductType,
-            approvedKnowledge
-        }
+        responseContext
     );
 
     if (
@@ -214,7 +281,7 @@ const processIncomingMessage = async ({
         "bot",
         cleanAIResponse,
         detectedLanguage,
-        detectedIntent,
+        responseContext.intent,
         productDescription
     );
 
@@ -226,7 +293,7 @@ const processIncomingMessage = async ({
         conversationId: conversation.id,
         receivedMessage: cleanMessage,
         detectedLanguage,
-        detectedIntent,
+        detectedIntent: responseContext.intent,
         identifiedProduct,
         identifiedProductType,
         approvedKnowledgeCount: approvedKnowledge.length,
