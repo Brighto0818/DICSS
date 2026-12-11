@@ -312,6 +312,55 @@ async function loadAdminLogs() {
     }
 }
 
+async function loadTicketReportSummary() {
+    const period = getElement("ticket-report-period").value;
+    const summary = getElement("ticket-report-summary");
+    summary.textContent = "Loading ticket count...";
+    try {
+        const response = await fetch(`${ADMIN_BASE_URL}/reports/tickets?period=${encodeURIComponent(period)}`, { credentials: "include" });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.message || `Ticket count request failed (${response.status}).`);
+        }
+        const count = Number(response.headers.get("X-Ticket-Count") || 0);
+        const start = response.headers.get("X-Report-Start");
+        const end = response.headers.get("X-Report-End");
+        const startLabel = start ? new Date(start).toLocaleDateString() : "";
+        const endLabel = end ? new Date(new Date(end).getTime() - 1).toLocaleDateString() : "";
+        summary.textContent = `${count} ticket${count === 1 ? "" : "s"} raised ${period === "daily" ? "today" : `this ${period.replace("ly", "")}`} (${startLabel}${startLabel === endLabel ? "" : ` – ${endLabel}`}).`;
+    } catch (error) {
+        summary.textContent = error.message;
+    }
+}
+
+async function downloadTicketReport() {
+    const period = getElement("ticket-report-period").value;
+    const button = getElement("download-ticket-report");
+    button.disabled = true;
+    showFeedback("report-feedback", `Preparing ${period} ticket report...`, "info");
+    try {
+        const response = await fetch(`${ADMIN_BASE_URL}/reports/tickets?period=${encodeURIComponent(period)}`, { credentials: "include" });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.message || `Ticket report download failed (${response.status}).`);
+        }
+        const count = Number(response.headers.get("X-Ticket-Count") || 0);
+        const blob = await response.blob();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = response.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] || `dicss-tickets-${period}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(link.href);
+        showFeedback("report-feedback", `Downloaded ${period} ticket report (${count} tickets).`, "success");
+    } catch (error) {
+        showFeedback("report-feedback", error.message, "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function downloadReport(type) {
     showFeedback("report-feedback", `Preparing ${type} report...`, "info");
     try {
@@ -374,6 +423,7 @@ function navigateTo(pageId) {
     getElement("page-title").textContent = pageTitles[pageId] || "Dashboard";
     getElement("page-name").textContent = pageTitles[pageId] || "Dashboard";
     if (pageId === "logs" && currentUser?.role === "admin") loadAdminLogs();
+    if (pageId === "reports" && currentUser?.role === "admin") loadTicketReportSummary();
 }
 
 async function initializeDashboard() {
@@ -382,7 +432,7 @@ async function initializeDashboard() {
         ["conversations", loadConversations],
         ["escalations", loadEscalations]
     ];
-    if(currentUser.role==="admin") tasks.push(["customers",loadCustomers],["products",async()=>{await loadProductCategories();await loadProducts();}],["agents",loadAgents],["logs",loadAdminLogs]);
+    if(currentUser.role==="admin") tasks.push(["customers",loadCustomers],["products",async()=>{await loadProductCategories();await loadProducts();}],["agents",loadAgents],["logs",loadAdminLogs],["ticketReport",loadTicketReportSummary]);
     const results=await Promise.allSettled(tasks.map(async([name,task])=>{try{await task();}catch(error){console.error(`Failed to load ${name}:`,error);}}));
     if(results.some(result=>result.status==="rejected")) console.warn("Some workspace sections could not load.");
 }
@@ -411,6 +461,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     getElement("refresh-logs-button").addEventListener("click", loadAdminLogs);
     document.querySelectorAll(".report-download").forEach(button => button.addEventListener("click", () => downloadReport(button.dataset.report)));
+    getElement("ticket-report-period").addEventListener("change", loadTicketReportSummary);
+    getElement("download-ticket-report").addEventListener("click", downloadTicketReport);
     getElement("change-password-form").addEventListener("submit", changeAdminPassword);
     getElement("add-product-button").addEventListener("click",()=>openProductForm());
     getElement("manage-guides-button").addEventListener("click",()=>{getElement("guide-admin-panel").hidden=false;loadProductGuides();});

@@ -653,6 +653,7 @@ td {
 
 @media (max-width: 700px) {
     .product-form-grid { grid-template-columns: 1fr; }
+    .ticket-report-controls { align-items: stretch; flex-direction: column; }
     .product-description-field { grid-column: auto; }
     .panel-header { align-items: flex-start; }
 }
@@ -691,6 +692,13 @@ td {
 .header-actions { display: flex; gap: 8px; align-items: center; }
 .guide-product-select { display: flex; flex: 1; flex-direction: column; gap: 6px; color: #596579; font-size: 11px; font-weight: 600; }
 .guide-product-select select { padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; background: white; font-size: 12px; }
+.ticket-report-panel { margin: 0 0 20px; padding: 18px; border: 1px solid var(--border); border-radius: 8px; background: #F8FAFD; }
+.ticket-report-panel h4 { margin-bottom: 6px; font-size: 14px; }
+.ticket-report-panel > p { margin-bottom: 14px; color: var(--muted); font-size: 12px; }
+.ticket-report-controls { display: flex; align-items: end; gap: 12px; }
+.ticket-report-controls label { display: flex; flex: 1; flex-direction: column; gap: 6px; color: #596579; font-size: 11px; font-weight: 600; }
+.ticket-report-controls select { padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.ticket-report-summary { margin-top: 13px; color: var(--text); font-size: 13px; font-weight: 600; }
 .report-download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
 .report-download-grid .secondary-button { min-height: 48px; text-align: left; }
 .agent-status-toggle { min-width: 74px; }
