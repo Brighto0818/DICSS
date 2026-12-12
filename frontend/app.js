@@ -138,7 +138,7 @@ function renderTickets(rows, tableId) {
     const body = getElement(tableId);
     if (!body) return;
     if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty-state">No conversations found.</td></tr>'; return; }
-    body.innerHTML = rows.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("");
+    body.innerHTML = rows.map(item => `<tr><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">View</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("");
 }
 
 let activeConversationId = null;
@@ -151,14 +151,16 @@ function renderConversationThread(messages) {
 }
 
 async function openConversationThread(conversationIdValue) {
+    navigateTo("conversations");
     activeConversationId = String(conversationIdValue);
     const requestId = ++conversationThreadRequestId;
     const panel = getElement("conversation-thread-panel");
     const messages = getElement("conversation-thread-messages");
     panel.hidden = false;
+    document.body.classList.add("conversation-modal-open");
     messages.innerHTML = "<p>Loading conversation messages...</p>";
     getElement("agent-reply-feedback").hidden = true;
-    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    getElement("agent-reply-message").focus();
     try {
         const result = await fetchAPI(`/conversations/${encodeURIComponent(activeConversationId)}/thread`);
         if (requestId !== conversationThreadRequestId) return;
@@ -244,7 +246,7 @@ function renderConversationList() {
     const emptyMessage = currentUser?.role === "agent"
         ? "No conversations are available for this agent yet. New unassigned conversations appear here."
         : "No conversations in this period.";
-    tbody.innerHTML = filtered.length ? filtered.map(item => `<tr class="${item.is_new ? "new-work-row" : ""}"><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td><td>${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("") : `<tr><td colspan="8">${escapeHTML(emptyMessage)}</td></tr>`;
+    tbody.innerHTML = filtered.length ? filtered.map(item => `<tr class="${item.is_new ? "new-work-row" : ""}"><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">View</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td><td>${newWorkBadge(item.is_new)}</td></tr>`).join("") : `<tr><td colspan="8">${escapeHTML(emptyMessage)}</td></tr>`;
 }
 
 async function loadConversations() {
@@ -600,9 +602,17 @@ document.addEventListener("DOMContentLoaded", () => {
             if (button) openConversationThread(button.dataset.conversationId);
         });
     });
-    getElement("close-conversation-thread").addEventListener("click", () => {
+    const closeConversationModal = () => {
         getElement("conversation-thread-panel").hidden = true;
+        document.body.classList.remove("conversation-modal-open");
         activeConversationId = null;
+    };
+    getElement("close-conversation-thread").addEventListener("click", closeConversationModal);
+    getElement("conversation-thread-panel").addEventListener("click", event => {
+        if (event.target === getElement("conversation-thread-panel")) closeConversationModal();
+    });
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !getElement("conversation-thread-panel").hidden) closeConversationModal();
     });
     getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
     getElement("agent-table").addEventListener("click", event => {

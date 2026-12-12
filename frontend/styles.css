@@ -692,7 +692,16 @@ td {
 .header-actions { display: flex; gap: 8px; align-items: center; }
 .guide-product-select { display: flex; flex: 1; flex-direction: column; gap: 6px; color: #596579; font-size: 11px; font-weight: 600; }
 .guide-product-select select { padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; background: white; font-size: 12px; }
-.conversation-thread-panel { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+body.conversation-modal-open { overflow: hidden; }
+.conversation-thread-modal[hidden] { display: none !important; }
+.conversation-thread-modal:not([hidden]) { position: fixed; inset: 0; z-index: 1000; display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; margin: 0; padding: 20px; border: 0; background: rgba(17, 24, 39, .55); }
+.conversation-thread-modal > .panel-header, .conversation-thread-modal > .conversation-thread-messages, .conversation-thread-modal > .agent-reply-form { width: min(100%, 760px); background: #fff; }
+.conversation-thread-modal > .panel-header { margin: 0; padding: 18px 20px 12px; border: 1px solid var(--border); border-bottom: 0; border-radius: 12px 12px 0 0; }
+.conversation-thread-modal > .conversation-thread-messages { max-height: min(52vh, 500px); min-height: 200px; padding: 14px 20px; border-right: 1px solid var(--border); border-left: 1px solid var(--border); border-radius: 0; }
+.conversation-thread-modal > .agent-reply-form { margin: 0; padding: 12px 20px 18px; border: 1px solid var(--border); border-top: 0; border-radius: 0 0 12px 12px; }
+.conversation-thread-modal { flex-direction: column; overflow-y: auto; }
+.conversation-thread-modal .thread-pause-notice { width: min(100%, 760px); margin: 0; padding: 10px 20px; border-right: 1px solid var(--border); border-left: 1px solid var(--border); border-radius: 0; }
+@media (max-width: 700px) { .conversation-thread-modal:not([hidden]) { padding: 10px; } .conversation-thread-modal > .conversation-thread-messages { max-height: 48vh; } }
 .conversation-open-button { padding: 6px 9px; }
 .conversation-thread-messages { display: flex; max-height: 48vh; min-height: 180px; overflow-y: auto; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: #F8FAFD; }
 .thread-message { max-width: 82%; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid var(--border); }
