@@ -142,6 +142,7 @@ function renderTickets(rows, tableId) {
 }
 
 let activeConversationId = null;
+let conversationThreadRequestId = 0;
 
 function renderConversationThread(messages) {
     const container = getElement("conversation-thread-messages");
@@ -151,6 +152,7 @@ function renderConversationThread(messages) {
 
 async function openConversationThread(conversationIdValue) {
     activeConversationId = String(conversationIdValue);
+    const requestId = ++conversationThreadRequestId;
     const panel = getElement("conversation-thread-panel");
     const messages = getElement("conversation-thread-messages");
     panel.hidden = false;
@@ -159,6 +161,7 @@ async function openConversationThread(conversationIdValue) {
     panel.scrollIntoView({ behavior: "smooth", block: "start" });
     try {
         const result = await fetchAPI(`/conversations/${encodeURIComponent(activeConversationId)}/thread`);
+        if (requestId !== conversationThreadRequestId) return;
         const item = conversations.find(conversation => String(conversationId(conversation)) === activeConversationId);
         getElement("conversation-thread-title").textContent = `Conversation #${activeConversationId}`;
         getElement("conversation-thread-subtitle").textContent = `${customerName(item || result.conversation)} · ${result.conversation.whatsapp_number || "WhatsApp"}`;
@@ -173,7 +176,9 @@ async function openConversationThread(conversationIdValue) {
         notice.hidden = !result.aiPaused;
         notice.textContent = result.aiPaused ? "AI is paused for this thread after the agent reply. Customer messages received on a later day resume AI." : "";
     } catch (error) {
-        messages.innerHTML = `<p class="form-feedback error">${escapeHTML(error.message)}</p>`;
+        if (requestId === conversationThreadRequestId) {
+            messages.innerHTML = `<p class="form-feedback error">${escapeHTML(error.message)}</p>`;
+        }
     }
 }
 
@@ -594,36 +599,6 @@ document.addEventListener("DOMContentLoaded", () => {
             const button = event.target.closest(".open-conversation-button");
             if (button) openConversationThread(button.dataset.conversationId);
         });
-    });
-    getElement("close-conversation-thread").addEventListener("click", () => {
-        getElement("conversation-thread-panel").hidden = true;
-        activeConversationId = null;
-    });
-    getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
-    getElement("conversation-table").addEventListener("click", event => {
-        const button = event.target.closest(".open-conversation-button");
-        if (button) openConversationThread(button.dataset.conversationId);
-    });
-    ["ticket-table", "all-ticket-table"].forEach(tableId => getElement(tableId).addEventListener("click", event => {
-        const button = event.target.closest(".open-conversation-button");
-        if (button) openConversationThread(button.dataset.conversationId);
-    }));
-    getElement("close-conversation-thread").addEventListener("click", () => {
-        getElement("conversation-thread-panel").hidden = true;
-        activeConversationId = null;
-    });
-    getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
-    getElement("conversation-table").addEventListener("click", event => {
-        const button = event.target.closest(".open-conversation-button");
-        if (button) openConversationThread(button.dataset.conversationId);
-    });
-    getElement("ticket-table").addEventListener("click", event => {
-        const button = event.target.closest(".open-conversation-button");
-        if (button) openConversationThread(button.dataset.conversationId);
-    });
-    getElement("all-ticket-table").addEventListener("click", event => {
-        const button = event.target.closest(".open-conversation-button");
-        if (button) openConversationThread(button.dataset.conversationId);
     });
     getElement("close-conversation-thread").addEventListener("click", () => {
         getElement("conversation-thread-panel").hidden = true;
