@@ -1,59 +1,40 @@
-
 const pool = require("../config/database");
 
-// Helper: safely convert optional values to trimmed strings
-const optionalText = (value) => {
-    if (value === undefined || value === null) {
-        return null;
-    }
-
+const optionalText = value => {
+    if (value === undefined || value === null) return null;
     const text = String(value).trim();
     return text || null;
 };
 
-
-// ======================================
-// 1. DASHBOARD STATISTICS
-// ======================================
-
 const getDashboardStats = async (req, res) => {
     try {
-        const admin = req.user?.role === "admin";
+        const isAdmin = req.user?.role === "admin";
         const username = req.user?.username || "";
         const displayName = req.user?.display_name || username;
+        const lastLoginAt = req.user?.last_login_at || new Date(0);
         const result = await pool.query(`
             SELECT
                 CASE WHEN $1::boolean THEN (SELECT COUNT(*) FROM customers) ELSE 0 END AS total_customers,
-                (SELECT COUNT(*) FROM conversations c WHERE $1::boolean OR LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($2), LOWER($3))) AS total_conversations,
-                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'open' AND ($1::boolean OR LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($2), LOWER($3)))) AS open_conversations,
-                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'escalated' AND ($1::boolean OR LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($2), LOWER($3)))) AS escalated_conversations,
-                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'closed' AND ($1::boolean OR LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($2), LOWER($3)))) AS closed_conversations,
-                CASE WHEN $1::boolean THEN (SELECT COUNT(*) FROM escalation_cases) ELSE 0 END AS total_escalations,
-                CASE WHEN $1::boolean THEN (SELECT COUNT(*) FROM escalation_cases WHERE LOWER(case_status) IN ('pending', 'assigned', 'in_progress')) ELSE 0 END AS unresolved_escalations
-        `, [admin, username, displayName]);
+                (SELECT COUNT(*) FROM conversations c WHERE $1::boolean OR c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3))) AS total_conversations,
+                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'open' AND ($1::boolean OR c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3)))) AS open_conversations,
+                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'escalated' AND ($1::boolean OR c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3)))) AS escalated_conversations,
+                (SELECT COUNT(*) FROM conversations c WHERE LOWER(c.conversation_status) = 'closed' AND ($1::boolean OR c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3)))) AS closed_conversations,
+                CASE WHEN $1::boolean THEN (SELECT COUNT(*) FROM escalation_cases) ELSE (SELECT COUNT(*) FROM escalation_cases e LEFT JOIN conversations ec ON ec.id=e.conversation_id WHERE (e.assigned_agent IS NULL AND ec.assigned_agent IS NULL) OR LOWER(COALESCE(e.assigned_agent,ec.assigned_agent,'')) IN (LOWER($2),LOWER($3))) END AS total_escalations,
+                CASE WHEN $1::boolean THEN (SELECT COUNT(*) FROM escalation_cases WHERE LOWER(case_status) IN ('pending','assigned','in_progress')) ELSE (SELECT COUNT(*) FROM escalation_cases e LEFT JOIN conversations ec ON ec.id=e.conversation_id WHERE LOWER(e.case_status) IN ('pending','assigned','in_progress') AND ((e.assigned_agent IS NULL AND ec.assigned_agent IS NULL) OR LOWER(COALESCE(e.assigned_agent,ec.assigned_agent,'')) IN (LOWER($2),LOWER($3)))) END AS unresolved_escalations,
+                (SELECT COUNT(*) FROM conversations c WHERE NOT $1::boolean AND $5::text = 'online' AND c.started_at > $4::timestamp AND (c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2),LOWER($3)))) AS new_conversations,
+                (SELECT COUNT(*) FROM escalation_cases e LEFT JOIN conversations ec ON ec.id=e.conversation_id WHERE NOT $1::boolean AND $5::text = 'online' AND e.created_at > $4::timestamp AND ((e.assigned_agent IS NULL AND ec.assigned_agent IS NULL) OR LOWER(COALESCE(e.assigned_agent,ec.assigned_agent,'')) IN (LOWER($2),LOWER($3)))) AS new_escalations
+        `, [isAdmin, username, displayName, lastLoginAt, req.user?.availability_status || "offline"]);
 
-        res.json({
-            success: true,
-            stats: result.rows[0]
-        });
-
+        return res.json({ success: true, stats: result.rows[0] });
     } catch (error) {
         console.error("Dashboard Stats Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve dashboard statistics."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve dashboard statistics." });
     }
 };
 
-
-// ======================================
-// 2. GET ALL CONVERSATIONS
-// ======================================
-
 const getConversations = async (req, res) => {
     try {
+        const isAdmin = req.user?.role === "admin";
         const result = await pool.query(`
             SELECT
                 c.id AS conversation_id,
@@ -68,99 +49,63 @@ const getConversations = async (req, res) => {
                 c.closed_at,
                 latest.message_text AS latest_message,
                 latest.sender_type AS latest_sender,
-                latest.sent_at AS latest_message_time
+                latest.sent_at AS latest_message_time,
+                (NOT $1::boolean AND $5::text = 'online' AND c.started_at > $4::timestamp AND (c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3)))) AS is_new
             FROM conversations c
-
-            LEFT JOIN customers cu
-                ON c.customer_id = cu.id
-
+            LEFT JOIN customers cu ON c.customer_id = cu.id
             LEFT JOIN LATERAL (
-                SELECT
-                    message_text,
-                    sender_type,
-                    sent_at
+                SELECT message_text, sender_type, sent_at
                 FROM messages
                 WHERE conversation_id = c.id
                 ORDER BY sent_at DESC, id DESC
                 LIMIT 1
             ) latest ON TRUE
-
-            WHERE $1::boolean OR LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($2), LOWER($3))
+            WHERE $1::boolean
+                OR c.assigned_agent IS NULL
+                OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3))
             ORDER BY c.started_at DESC
-        `, [req.user?.role === "admin", req.user?.username || "", req.user?.display_name || req.user?.username || ""]);
+        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline"]);
 
-        res.json({
-            success: true,
-            count: result.rows.length,
-            conversations: result.rows
-        });
-
+        return res.json({ success: true, count: result.rows.length, conversations: result.rows });
     } catch (error) {
         console.error("Get Conversations Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve conversations."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve conversations." });
     }
 };
-
-
-// ======================================
-// 3. GET MESSAGES FOR ONE CONVERSATION
-// ======================================
 
 const getConversationMessages = async (req, res) => {
     try {
         const conversationId = Number(req.params.id);
-
         if (!Number.isInteger(conversationId) || conversationId <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid conversation ID."
-            });
+            return res.status(400).json({ success: false, message: "Invalid conversation ID." });
         }
 
+        const isAdmin = req.user?.role === "admin";
         const result = await pool.query(`
-            SELECT
-                id,
-                conversation_id,
-                sender_type,
-                message_text,
-                detected_language,
-                detected_intent,
-                identified_product,
-                sent_at
+            SELECT id, conversation_id, sender_type, message_text, detected_language,
+                   detected_intent, identified_product, sent_at
             FROM messages
             WHERE conversation_id = $1
-              AND ($2::boolean OR EXISTS (SELECT 1 FROM conversations c WHERE c.id = messages.conversation_id AND LOWER(COALESCE(c.assigned_agent, '')) IN (LOWER($3), LOWER($4))))
+              AND (
+                $2::boolean OR EXISTS (
+                    SELECT 1 FROM conversations c
+                    WHERE c.id = messages.conversation_id
+                      AND (c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($3), LOWER($4)))
+                )
+              )
             ORDER BY sent_at ASC, id ASC
-        `, [conversationId, req.user?.role === "admin", req.user?.username || "", req.user?.display_name || req.user?.username || ""]);
+        `, [conversationId, isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || ""]);
 
-        res.json({
-            success: true,
-            conversationId,
-            count: result.rows.length,
-            messages: result.rows
-        });
-
+        return res.json({ success: true, conversationId, count: result.rows.length, messages: result.rows });
     } catch (error) {
         console.error("Conversation Messages Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve conversation messages."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve conversation messages." });
     }
 };
 
-
-// ======================================
-// 4. GET ESCALATION CASES
-// ======================================
-
 const getEscalations = async (req, res) => {
     try {
+        const isAdmin = req.user?.role === "admin";
         const result = await pool.query(`
             SELECT
                 e.id AS escalation_id,
@@ -174,87 +119,41 @@ const getEscalations = async (req, res) => {
                 e.ai_summary,
                 e.assigned_agent,
                 e.created_at,
-                e.resolved_at
+                e.resolved_at,
+                (NOT $1::boolean AND $5::text = 'online' AND e.created_at > $4::timestamp AND ((e.assigned_agent IS NULL AND c.assigned_agent IS NULL) OR LOWER(COALESCE(e.assigned_agent,c.assigned_agent,'')) IN (LOWER($2),LOWER($3)))) AS is_new
             FROM escalation_cases e
-
-            LEFT JOIN conversations c
-                ON e.conversation_id = c.id
-
-            LEFT JOIN customers cu
-                ON c.customer_id = cu.id
-
-            WHERE $1::boolean OR LOWER(COALESCE(e.assigned_agent, c.assigned_agent, '')) IN (LOWER($2), LOWER($3))
+            LEFT JOIN conversations c ON e.conversation_id = c.id
+            LEFT JOIN customers cu ON c.customer_id = cu.id
+            WHERE $1::boolean
+                OR (e.assigned_agent IS NULL AND c.assigned_agent IS NULL)
+                OR LOWER(COALESCE(e.assigned_agent, c.assigned_agent, '')) IN (LOWER($2), LOWER($3))
             ORDER BY e.created_at DESC
-        `, [req.user?.role === "admin", req.user?.username || "", req.user?.display_name || req.user?.username || ""]);
+        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline"]);
 
-        res.json({
-            success: true,
-            count: result.rows.length,
-            escalations: result.rows
-        });
-
+        return res.json({ success: true, count: result.rows.length, escalations: result.rows });
     } catch (error) {
         console.error("Get Escalations Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve escalation cases."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve escalation cases." });
     }
 };
-
-
-// ======================================
-// 5. GET CUSTOMERS
-// ======================================
 
 const getCustomers = async (req, res) => {
     try {
         const result = await pool.query(`
-            SELECT
-                cu.id,
-                cu.whatsapp_number,
-                cu.customer_name,
-                cu.preferred_language,
-                cu.created_at,
-                cu.updated_at,
-                COUNT(DISTINCT c.id)::INTEGER AS total_conversations
+            SELECT cu.id, cu.whatsapp_number, cu.customer_name, cu.preferred_language,
+                   cu.created_at, cu.updated_at, COUNT(DISTINCT c.id)::INTEGER AS total_conversations
             FROM customers cu
-
-            LEFT JOIN conversations c
-                ON cu.id = c.customer_id
-
-            GROUP BY
-                cu.id,
-                cu.whatsapp_number,
-                cu.customer_name,
-                cu.preferred_language,
-                cu.created_at,
-                cu.updated_at
-
+            LEFT JOIN conversations c ON cu.id = c.customer_id
+            GROUP BY cu.id, cu.whatsapp_number, cu.customer_name, cu.preferred_language,
+                     cu.created_at, cu.updated_at
             ORDER BY cu.created_at DESC
         `);
-
-        res.json({
-            success: true,
-            count: result.rows.length,
-            customers: result.rows
-        });
-
+        return res.json({ success: true, count: result.rows.length, customers: result.rows });
     } catch (error) {
         console.error("Get Customers Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve customers."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve customers." });
     }
 };
-
-
-// ======================================
-// PRODUCT CATEGORIES
-// ======================================
 
 const getProductCategories = async (req, res) => {
     try {
@@ -263,253 +162,80 @@ const getProductCategories = async (req, res) => {
             FROM product_categories
             ORDER BY category_name ASC
         `);
-
-        return res.json({
-            success: true,
-            count: result.rows.length,
-            categories: result.rows
-        });
+        return res.json({ success: true, count: result.rows.length, categories: result.rows });
     } catch (error) {
         console.error("Get Product Categories Error:", error);
-        return res.status(500).json({
-            success: false,
-            message: "Unable to retrieve product categories."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve product categories." });
     }
 };
-
 
 const getProducts = async (req, res) => {
     try {
         const result = await pool.query(`
-            SELECT
-                products.id,
-                products.category_id,
-                product_categories.category_name,
-                products.product_name,
-                products.model_number,
-                products.product_series,
-                products.description,
-                products.approval_status,
-                products.created_at
+            SELECT products.id, products.category_id, product_categories.category_name,
+                   products.product_name, products.model_number, products.product_series,
+                   products.description, products.approval_status, products.created_at
             FROM products
-            LEFT JOIN product_categories
-                ON products.category_id = product_categories.id
+            LEFT JOIN product_categories ON products.category_id = product_categories.id
             WHERE LOWER(products.approval_status) = 'approved'
             ORDER BY products.product_name ASC
         `);
-
-        res.json({
-            success: true,
-            count: result.rows.length,
-            products: result.rows
-        });
-
+        return res.json({ success: true, count: result.rows.length, products: result.rows });
     } catch (error) {
         console.error("Get Products Error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Unable to retrieve products."
-        });
+        return res.status(500).json({ success: false, message: "Unable to retrieve products." });
     }
 };
-
-
-// ======================================
-// 7. ADD NEW PRODUCT
-// ======================================
 
 const addProduct = async (req, res) => {
     try {
-        const {
-            category_id,
-            product_name,
-            model_number,
-            product_series,
-            description
-        } = req.body;
-
-        // Validate required fields
-        if (
-            category_id === undefined ||
-            category_id === null ||
-            String(category_id).trim() === "" ||
-            !product_name ||
-            !String(product_name).trim()
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Category and product name are required."
-            });
+        const { category_id, product_name, model_number, product_series, description } = req.body;
+        if (category_id === undefined || category_id === null || String(category_id).trim() === "" || !product_name || !String(product_name).trim()) {
+            return res.status(400).json({ success: false, message: "Category and product name are required." });
         }
-
         const categoryId = Number(category_id);
-
         if (!Number.isInteger(categoryId) || categoryId <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Please select a valid product category."
-            });
+            return res.status(400).json({ success: false, message: "Please select a valid product category." });
         }
+        const category = await pool.query("SELECT id FROM product_categories WHERE id = $1", [categoryId]);
+        if (!category.rowCount) return res.status(400).json({ success: false, message: "Selected product category does not exist." });
 
-        // Confirm that the category exists
-        const category = await pool.query(
-            `SELECT id FROM product_categories WHERE id = $1`,
-            [categoryId]
-        );
-
-        if (category.rows.length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Selected product category does not exist."
-            });
-        }
-
-        // Insert product and approve it immediately
         const result = await pool.query(`
-            INSERT INTO products (
-                category_id,
-                product_name,
-                model_number,
-                product_series,
-                description,
-                approval_status
-            )
+            INSERT INTO products (category_id, product_name, model_number, product_series, description, approval_status)
             VALUES ($1, $2, $3, $4, $5, 'approved')
             RETURNING *
-        `, [
-            categoryId,
-            String(product_name).trim(),
-            optionalText(model_number),
-            optionalText(product_series),
-            optionalText(description)
-        ]);
-
-        return res.status(201).json({
-            success: true,
-            message: "Product added and approved successfully.",
-            product: result.rows[0]
-        });
-
+        `, [categoryId, String(product_name).trim(), optionalText(model_number), optionalText(product_series), optionalText(description)]);
+        return res.status(201).json({ success: true, message: "Product added and approved successfully.", product: result.rows[0] });
     } catch (error) {
         console.error("Add Product Error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Unable to add product."
-        });
+        return res.status(500).json({ success: false, message: "Unable to add product." });
     }
 };
-
-
-// ======================================
-// 8. UPDATE EXISTING PRODUCT
-// ======================================
 
 const updateProduct = async (req, res) => {
     try {
         const productId = Number(req.params.id);
-
-        if (!Number.isInteger(productId) || productId <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid product ID."
-            });
+        if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ success: false, message: "Invalid product ID." });
+        const { category_id, product_name, model_number, product_series, description } = req.body;
+        if (category_id === undefined || category_id === null || String(category_id).trim() === "" || !product_name || !String(product_name).trim()) {
+            return res.status(400).json({ success: false, message: "Category and product name are required." });
         }
-
-        const {
-            category_id,
-            product_name,
-            model_number,
-            product_series,
-            description
-        } = req.body;
-
-        // Validate required fields
-        if (
-            category_id === undefined ||
-            category_id === null ||
-            String(category_id).trim() === "" ||
-            !product_name ||
-            !String(product_name).trim()
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Category and product name are required."
-            });
-        }
-
         const categoryId = Number(category_id);
+        if (!Number.isInteger(categoryId) || categoryId <= 0) return res.status(400).json({ success: false, message: "Please select a valid product category." });
+        const category = await pool.query("SELECT id FROM product_categories WHERE id = $1", [categoryId]);
+        if (!category.rowCount) return res.status(400).json({ success: false, message: "Selected product category does not exist." });
 
-        if (!Number.isInteger(categoryId) || categoryId <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Please select a valid product category."
-            });
-        }
-
-        // Confirm that the category exists
-        const category = await pool.query(
-            `SELECT id FROM product_categories WHERE id = $1`,
-            [categoryId]
-        );
-
-        if (category.rows.length === 0) {
-            return res.status(400).json({
-                success: false,
-                message: "Selected product category does not exist."
-            });
-        }
-
-        // Update product details without changing approval status
-        // or touching its existing product specifications.
         const result = await pool.query(`
-            UPDATE products
-            SET
-                category_id = $1,
-                product_name = $2,
-                model_number = $3,
-                product_series = $4,
-                description = $5
-            WHERE id = $6
-            RETURNING *
-        `, [
-            categoryId,
-            String(product_name).trim(),
-            optionalText(model_number),
-            optionalText(product_series),
-            optionalText(description),
-            productId
-        ]);
-
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "Product not found."
-            });
-        }
-
-        return res.json({
-            success: true,
-            message: "Product updated successfully.",
-            product: result.rows[0]
-        });
-
+            UPDATE products SET category_id=$1, product_name=$2, model_number=$3, product_series=$4, description=$5
+            WHERE id=$6 RETURNING *
+        `, [categoryId, String(product_name).trim(), optionalText(model_number), optionalText(product_series), optionalText(description), productId]);
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Product not found." });
+        return res.json({ success: true, message: "Product updated successfully.", product: result.rows[0] });
     } catch (error) {
         console.error("Update Product Error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Unable to update product."
-        });
+        return res.status(500).json({ success: false, message: "Unable to update product." });
     }
 };
-
-
-// ======================================
-// EXPORT CONTROLLERS
-// ======================================
 
 module.exports = {
     getDashboardStats,

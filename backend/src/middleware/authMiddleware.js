@@ -7,12 +7,8 @@ const readSession = (req, res, next) => {
         if (!token) {
             return res.status(401).json({ success: false, message: "Authentication required. Please sign in." });
         }
-
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = {
-            ...decoded,
-            role: decoded.role || "admin"
-        };
+        req.user = { ...decoded, role: decoded.role || "admin" };
         req.admin = req.user;
         return next();
     } catch {
@@ -29,23 +25,26 @@ const requireAdmin = (req, res, next) => readSession(req, res, () => {
 
 const requireUser = readSession;
 
-const requireAvailableAgent = (req, res, next) => {
+const requireAvailableAgent = async (req, res, next) => {
     if (req.user.role !== "agent") return next();
-    pool.query("SELECT is_active, availability_status FROM agent_users WHERE id = $1", [req.user.id])
-        .then((result) => {
-            if (!result.rowCount || !result.rows[0].is_active) {
-                return res.status(401).json({ success: false, message: "This agent account is disabled." });
-            }
-            if (!["online", "on_break", "it_checks"].includes(result.rows[0].availability_status)) {
-                return res.status(403).json({ success: false, message: "Confirm your availability before opening the agent dashboard." });
-            }
-            req.user.availability_status = result.rows[0].availability_status;
-            return next();
-        })
-        .catch((error) => {
-            console.error("Agent Availability Check Error:", error);
-            return res.status(500).json({ success: false, message: "Unable to verify agent availability." });
-        });
+    try {
+        const result = await pool.query(
+            "SELECT is_active, availability_status, last_login_at FROM agent_users WHERE id = $1",
+            [req.user.id]
+        );
+        if (!result.rowCount || !result.rows[0].is_active) {
+            return res.status(401).json({ success: false, message: "This agent account is disabled." });
+        }
+        if (!["online", "on_break", "it_checks"].includes(result.rows[0].availability_status)) {
+            return res.status(403).json({ success: false, message: "Confirm your availability before opening the agent dashboard." });
+        }
+        req.user.availability_status = result.rows[0].availability_status;
+        req.user.last_login_at = result.rows[0].last_login_at;
+        return next();
+    } catch (error) {
+        console.error("Agent Availability Check Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to verify agent availability." });
+    }
 };
 
 module.exports = { requireAdmin, requireUser, requireAvailableAgent };

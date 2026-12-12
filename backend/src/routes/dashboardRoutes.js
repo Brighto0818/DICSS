@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 
 const dashboardController = require("../controllers/dashboardController");
+const agentConversationController = require("../controllers/agentConversationController");
 const { requireAdmin, requireUser, requireAvailableAgent } = require("../middleware/authMiddleware");
 
 // Every dashboard endpoint requires a signed-in admin or agent.
@@ -12,6 +13,8 @@ router.get("/stats", dashboardController.getDashboardStats);
 
 // Conversations
 router.get("/conversations", dashboardController.getConversations);
+router.get("/conversations/:id/thread", agentConversationController.getConversationThread);
+router.post("/conversations/:id/replies", agentConversationController.replyToConversation);
 router.get(
     "/conversations/:id/messages",
     dashboardController.getConversationMessages

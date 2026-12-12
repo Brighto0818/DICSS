@@ -132,7 +132,7 @@ const getTroubleshootingHistory = async (conversationId, limit = 20) => {
         throw new Error("A valid conversation ID is required.");
     }
     const result = await pool.query(
-        `SELECT sender_type, message_text, detected_intent, identified_product
+        `SELECT sender_type, message_text, detected_intent, identified_product, sent_at
          FROM messages
          WHERE conversation_id = $1
          ORDER BY sent_at DESC, id DESC

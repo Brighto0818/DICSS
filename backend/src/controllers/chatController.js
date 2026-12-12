@@ -10,6 +10,7 @@ const {
     getTroubleshootingHistory
 } = require("../services/messageService");
 const { createEscalationCase } = require("../services/escalationService");
+const { isAIPausedAfterAgentReply } = require("../services/aiPauseService");
 
 const {
     getProductKnowledge,
@@ -159,6 +160,31 @@ const processIncomingMessage = async ({
         productDescription
     );
 
+    // AI pause: after an agent replies, stay human-led until the customer returns on a later UTC day.
+    const priorThreadForPause = await getTroubleshootingHistory(conversation.id, 50);
+    const latestAgentReply = [...priorThreadForPause].reverse().find(item => item.sender_type === "agent");
+    const aiPaused = Boolean(latestAgentReply && isAIPausedAfterAgentReply({
+        latestAgentReplyAt: latestAgentReply.sent_at,
+        customerMessageAt: new Date()
+    }));
+    if (aiPaused) {
+        return {
+            success: true,
+            customerId: customer.id,
+            whatsappNumber: customer.whatsapp_number,
+            conversationId: conversation.id,
+            receivedMessage: cleanMessage,
+            detectedLanguage,
+            detectedIntent,
+            identifiedProduct,
+            identifiedProductType,
+            approvedKnowledgeCount: 0,
+            aiResponse: "Your message has been added to the conversation for a support agent. An agent will reply to you shortly.",
+            aiPaused: true,
+            escalation: { escalated: false, caseId: null },
+            status: "Message saved for human agent follow-up"
+        };
+    }
     // Retrieve approved product knowledge
     const approvedKnowledge = [];
 

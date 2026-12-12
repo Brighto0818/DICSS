@@ -9,6 +9,7 @@ let escalations = [];
 let customers = [];
 let products = [];
 let editingProductId = null;
+let activeConversationPeriod = "all";
 
 const getElement = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
@@ -18,6 +19,7 @@ const formatStatus = value => String(value || "Unknown").trim().toLowerCase().re
 const customerName = item => item.customer_name || item.name || item.whatsapp_number || `Customer ${item.customer_id ?? ""}`;
 const conversationId = item => item.conversation_id ?? item.id ?? "N/A";
 const conversationStatus = item => item.conversation_status || item.case_status || item.status || "Unknown";
+const newWorkBadge = isNew => isNew ? '<span class="new-work-badge">New</span>' : "";
 
 async function apiFetch(base, endpoint, options = {}) {
     const response = await fetch(`${base}${endpoint}`, {
@@ -135,8 +137,109 @@ async function signOut() {
 function renderTickets(rows, tableId) {
     const body = getElement(tableId);
     if (!body) return;
-    if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="empty-state">No conversations found.</td></tr>'; return; }
-    body.innerHTML = rows.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")}</td></tr>`).join("");
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty-state">No conversations found.</td></tr>'; return; }
+    body.innerHTML = rows.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("");
+}
+
+let activeConversationId = null;
+
+function renderConversationThread(messages) {
+    const container = getElement("conversation-thread-messages");
+    container.innerHTML = messages.length ? messages.map(message => `<article class="thread-message ${escapeHTML(message.sender_type)}"><div class="thread-message-meta"><span>${escapeHTML(statusLabel(message.sender_type))}</span><time>${escapeHTML(formatDate(message.sent_at))}</time></div><div class="thread-message-text">${escapeHTML(message.message_text)}</div></article>`).join("") : '<p>No messages in this conversation yet.</p>';
+    container.scrollTop = container.scrollHeight;
+}
+
+async function openConversationThread(conversationIdValue) {
+    activeConversationId = String(conversationIdValue);
+    const panel = getElement("conversation-thread-panel");
+    const messages = getElement("conversation-thread-messages");
+    panel.hidden = false;
+    messages.innerHTML = "<p>Loading conversation messages...</p>";
+    getElement("agent-reply-feedback").hidden = true;
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+        const result = await fetchAPI(`/conversations/${encodeURIComponent(activeConversationId)}/thread`);
+        const item = conversations.find(conversation => String(conversationId(conversation)) === activeConversationId);
+        getElement("conversation-thread-title").textContent = `Conversation #${activeConversationId}`;
+        getElement("conversation-thread-subtitle").textContent = `${customerName(item || result.conversation)} · ${result.conversation.whatsapp_number || "WhatsApp"}`;
+        renderConversationThread(result.messages || []);
+        let notice = getElement("conversation-ai-pause-notice");
+        if (!notice) {
+            notice = document.createElement("p");
+            notice.id = "conversation-ai-pause-notice";
+            notice.className = "thread-pause-notice";
+            panel.insertBefore(notice, getElement("agent-reply-form"));
+        }
+        notice.hidden = !result.aiPaused;
+        notice.textContent = result.aiPaused ? "AI is paused for this thread after the agent reply. Customer messages received on a later day resume AI." : "";
+    } catch (error) {
+        messages.innerHTML = `<p class="form-feedback error">${escapeHTML(error.message)}</p>`;
+    }
+}
+
+async function sendAgentReply(event) {
+    event.preventDefault();
+    if (!activeConversationId) return;
+    const form = event.currentTarget;
+    const textarea = form.elements.namedItem("message");
+    const button = getElement("send-agent-reply");
+    button.disabled = true;
+    showFeedback("agent-reply-feedback", "Sending reply...", "info");
+    try {
+        const sent = await fetchAPI(`/conversations/${encodeURIComponent(activeConversationId)}/replies`, {
+            method: "POST",
+            body: JSON.stringify({ message: textarea.value })
+        });
+        textarea.value = "";
+        showFeedback("agent-reply-feedback", `Reply sent to customer${sent.delivery?.sid ? ` (${sent.delivery.sid})` : ""}.`, "success");
+        await openConversationThread(activeConversationId);
+        showFeedback("agent-reply-feedback", `Reply sent to customer${sent.delivery?.sid ? ` (${sent.delivery.sid})` : ""}.`, "success");
+    } catch (error) {
+        showFeedback("agent-reply-feedback", error.message, "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function getConversationPeriodRange(period, now = new Date()) {
+    const end = new Date(now);
+    const start = new Date(now);
+    start.setUTCHours(0, 0, 0, 0);
+    if (period === "yesterday") {
+        start.setUTCDate(start.getUTCDate() - 1);
+        end.setTime(start.getTime());
+        end.setUTCDate(end.getUTCDate() + 1);
+    } else if (period === "weekly") {
+        start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+    } else if (period === "monthly") {
+        start.setUTCDate(1);
+    }
+    return { start, end };
+}
+
+function conversationsForPeriod(period, now = new Date()) {
+    if (period === "all") return conversations;
+    const { start, end } = getConversationPeriodRange(period, now);
+    return conversations.filter(item => {
+        const raisedAt = new Date(item.started_at).getTime();
+        return Number.isFinite(raisedAt) && raisedAt >= start.getTime() && raisedAt < end.getTime();
+    });
+}
+
+function renderConversationPeriodCounts() {
+    for (const period of ["all", "today", "yesterday", "weekly", "monthly"]) {
+        const count = document.getElementById(`conversation-count-${period}`);
+        if (count) count.textContent = conversationsForPeriod(period).length;
+    }
+}
+
+function renderConversationList() {
+    const filtered = conversationsForPeriod(activeConversationPeriod);
+    const tbody = getElement("conversation-table");
+    const emptyMessage = currentUser?.role === "agent"
+        ? "No conversations are available for this agent yet. New unassigned conversations appear here."
+        : "No conversations in this period.";
+    tbody.innerHTML = filtered.length ? filtered.map(item => `<tr class="${item.is_new ? "new-work-row" : ""}"><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td><td>${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("") : `<tr><td colspan="8">${escapeHTML(emptyMessage)}</td></tr>`;
 }
 
 async function loadConversations() {
@@ -144,8 +247,11 @@ async function loadConversations() {
     conversations = data.conversations || [];
     renderTickets(conversations.slice(0, 4), "ticket-table");
     renderTickets(conversations, "all-ticket-table");
-    const tbody = getElement("conversation-table");
-    tbody.innerHTML = conversations.length ? conversations.map(item => `<tr><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td></tr>`).join("") : '<tr><td colspan="6">No conversations found.</td></tr>';
+    renderConversationPeriodCounts();
+    const freshConversations = conversations.filter(item => item.is_new);
+    getElement("new-conversation-nav-count").textContent = freshConversations.length;
+    getElement("new-conversation-nav-count").hidden = !freshConversations.length;
+    renderConversationList();
     getElement("conversation-nav-count").textContent = conversations.length;
     const activity = getElement("activity-list");
     const recent = [...conversations].sort((a,b)=>new Date(b.latest_message_time||b.started_at||0)-new Date(a.latest_message_time||a.started_at||0)).slice(0,5);
@@ -156,7 +262,10 @@ async function loadEscalations() {
     const data = await fetchAPI("/escalations");
     escalations = data.escalations || [];
     getElement("escalation-nav-count").textContent = escalations.length;
-    getElement("escalation-table").innerHTML = escalations.length ? escalations.map(item=>`<tr><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td></tr>`).join("") : '<tr><td colspan="7">No escalations found.</td></tr>';
+    const freshEscalations = escalations.filter(item => item.is_new);
+    getElement("new-escalation-nav-count").textContent = freshEscalations.length;
+    getElement("new-escalation-nav-count").hidden = !freshEscalations.length;
+    getElement("escalation-table").innerHTML = escalations.length ? escalations.map(item=>`<tr class="${item.is_new ? "new-work-row" : ""}"><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td><td>${newWorkBadge(item.is_new)}</td></tr>`).join("") : '<tr><td colspan="8">No escalations found.</td></tr>';
 }
 
 async function loadCustomers() {
@@ -426,12 +535,32 @@ function navigateTo(pageId) {
     if (pageId === "reports" && currentUser?.role === "admin") loadTicketReportSummary();
 }
 
+async function loadNewWorkCounts() {
+    if (currentUser?.role !== "agent") return;
+    try {
+        const data = await fetchAPI("/stats");
+        const stats = data.stats || {};
+        const online = currentUser.availability_status === "online";
+        const newConversations = online ? Number(stats.new_conversations || 0) : 0;
+        const newEscalations = online ? Number(stats.new_escalations || 0) : 0;
+        getElement("total-conversations-count").textContent = stats.total_conversations || 0;
+        getElement("escalated-count").textContent = stats.total_escalations || 0;
+        getElement("new-conversation-nav-count").textContent = newConversations;
+        getElement("new-conversation-nav-count").hidden = !newConversations;
+        getElement("new-escalation-nav-count").textContent = newEscalations;
+        getElement("new-escalation-nav-count").hidden = !newEscalations;
+    } catch (error) {
+        console.error("Unable to load new-work counts:", error);
+    }
+}
+
 async function initializeDashboard() {
     const tasks = [
         ["stats", async()=>{const d=await fetchAPI("/stats");const s=d.stats||{};getElement("total-conversations-count").textContent=s.total_conversations||0;getElement("open-count").textContent=s.open_conversations||0;getElement("escalated-count").textContent=s.escalated_conversations||0;if(currentUser.role==="admin")getElement("total-customers-count").textContent=s.total_customers||0;}],
         ["conversations", loadConversations],
         ["escalations", loadEscalations]
     ];
+    if(currentUser.role==="agent") tasks.push(["newWorkCounts",loadNewWorkCounts]);
     if(currentUser.role==="admin") tasks.push(["customers",loadCustomers],["products",async()=>{await loadProductCategories();await loadProducts();}],["agents",loadAgents],["logs",loadAdminLogs],["ticketReport",loadTicketReportSummary]);
     const results=await Promise.allSettled(tasks.map(async([name,task])=>{try{await task();}catch(error){console.error(`Failed to load ${name}:`,error);}}));
     if(results.some(result=>result.status==="rejected")) console.warn("Some workspace sections could not load.");
@@ -451,10 +580,56 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     document.querySelectorAll(".sign-out-button").forEach(button=>button.addEventListener("click",signOut));
     document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>navigateTo(button.dataset.page)));
+    document.querySelectorAll(".conversation-period-button").forEach(button=>button.addEventListener("click",()=>{
+        activeConversationPeriod = button.dataset.conversationPeriod;
+        document.querySelectorAll(".conversation-period-button").forEach(item=>item.classList.toggle("active",item===button));
+        renderConversationList();
+    }));
     document.querySelectorAll("[data-go]").forEach(button=>button.addEventListener("click",()=>navigateTo(button.dataset.go)));
     getElement("show-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=false;getElement("agent-form").elements.namedItem("username").focus();});
     getElement("cancel-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=true;getElement("agent-form").reset();});
     getElement("agent-form").addEventListener("submit",createAgent);
+    ["conversation-table", "ticket-table", "all-ticket-table"].forEach(tableId => {
+        getElement(tableId).addEventListener("click", event => {
+            const button = event.target.closest(".open-conversation-button");
+            if (button) openConversationThread(button.dataset.conversationId);
+        });
+    });
+    getElement("close-conversation-thread").addEventListener("click", () => {
+        getElement("conversation-thread-panel").hidden = true;
+        activeConversationId = null;
+    });
+    getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
+    getElement("conversation-table").addEventListener("click", event => {
+        const button = event.target.closest(".open-conversation-button");
+        if (button) openConversationThread(button.dataset.conversationId);
+    });
+    ["ticket-table", "all-ticket-table"].forEach(tableId => getElement(tableId).addEventListener("click", event => {
+        const button = event.target.closest(".open-conversation-button");
+        if (button) openConversationThread(button.dataset.conversationId);
+    }));
+    getElement("close-conversation-thread").addEventListener("click", () => {
+        getElement("conversation-thread-panel").hidden = true;
+        activeConversationId = null;
+    });
+    getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
+    getElement("conversation-table").addEventListener("click", event => {
+        const button = event.target.closest(".open-conversation-button");
+        if (button) openConversationThread(button.dataset.conversationId);
+    });
+    getElement("ticket-table").addEventListener("click", event => {
+        const button = event.target.closest(".open-conversation-button");
+        if (button) openConversationThread(button.dataset.conversationId);
+    });
+    getElement("all-ticket-table").addEventListener("click", event => {
+        const button = event.target.closest(".open-conversation-button");
+        if (button) openConversationThread(button.dataset.conversationId);
+    });
+    getElement("close-conversation-thread").addEventListener("click", () => {
+        getElement("conversation-thread-panel").hidden = true;
+        activeConversationId = null;
+    });
+    getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
     getElement("agent-table").addEventListener("click", event => {
         const button = event.target.closest(".agent-status-toggle");
         if (button) setAgentStatus(button);
