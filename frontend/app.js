@@ -138,7 +138,7 @@ function renderTickets(rows, tableId) {
     const body = getElement(tableId);
     if (!body) return;
     if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty-state">No conversations found.</td></tr>'; return; }
-    body.innerHTML = rows.map(item => `<tr><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">View</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Open</button></td></tr>`).join("");
+    body.innerHTML = rows.map(item => `<tr><td><button class="primary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Chat</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td></td></tr>`).join("");
 }
 
 let activeConversationId = null;
@@ -154,9 +154,10 @@ async function openConversationThread(conversationIdValue) {
     navigateTo("conversations");
     activeConversationId = String(conversationIdValue);
     const requestId = ++conversationThreadRequestId;
-    const panel = getElement("conversation-thread-panel");
+    const backdrop = getElement("conversation-thread-panel");
+    const dialog = backdrop.querySelector(".conversation-thread-modal");
     const messages = getElement("conversation-thread-messages");
-    panel.hidden = false;
+    backdrop.hidden = false;
     document.body.classList.add("conversation-modal-open");
     messages.innerHTML = "<p>Loading conversation messages...</p>";
     getElement("agent-reply-feedback").hidden = true;
@@ -173,7 +174,7 @@ async function openConversationThread(conversationIdValue) {
             notice = document.createElement("p");
             notice.id = "conversation-ai-pause-notice";
             notice.className = "thread-pause-notice";
-            panel.insertBefore(notice, getElement("agent-reply-form"));
+            dialog.insertBefore(notice, getElement("agent-reply-form"));
         }
         notice.hidden = !result.aiPaused;
         notice.textContent = result.aiPaused ? "AI is paused for this thread after the agent reply. Customer messages received on a later day resume AI." : "";
