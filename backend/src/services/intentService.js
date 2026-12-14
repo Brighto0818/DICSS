@@ -207,7 +207,7 @@ const detectIntent = message => {
     ];
 
     if (containsPhrase(text, productCataloguePhrases)) {
-        return "product_information";
+        return "sales_enquiry";
     }
 
     // 8. Product information and specifications

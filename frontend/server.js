@@ -69,6 +69,7 @@ const server = http.createServer((request, response) => {
 
         response.writeHead(200, {
             "Content-Type": MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream",
+            "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff"
         });
 

@@ -387,13 +387,14 @@ function openProductForm(product = null) {
 }
 async function saveProduct(event) {
     event.preventDefault();
-    const payload = Object.fromEntries(new FormData(event.currentTarget));
+    const form = event.currentTarget;
+    const payload = Object.fromEntries(new FormData(form));
     payload.category_id = Number(payload.category_id);
     try {
         const result = await fetchAPI(editingProductId ? `/products/${encodeURIComponent(editingProductId)}` : "/products", { method: editingProductId ? "PUT" : "POST", body: JSON.stringify(payload) });
         showFeedback("product-feedback", result.message, "success");
         await loadProducts();
-        event.currentTarget.reset();
+        form.reset();
         editingProductId = null;
         getElement("product-form-title").textContent = "Add Product";
     } catch (error) { showFeedback("product-feedback", error.message, "error"); }

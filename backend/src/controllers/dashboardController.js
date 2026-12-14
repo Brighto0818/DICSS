@@ -226,11 +226,11 @@ const updateProduct = async (req, res) => {
         if (!category.rowCount) return res.status(400).json({ success: false, message: "Selected product category does not exist." });
 
         const result = await pool.query(`
-            UPDATE products SET category_id=$1, product_name=$2, model_number=$3, product_series=$4, description=$5
+            UPDATE products SET category_id=$1, product_name=$2, model_number=$3, product_series=$4, description=$5, approval_status='approved'
             WHERE id=$6 RETURNING *
         `, [categoryId, String(product_name).trim(), optionalText(model_number), optionalText(product_series), optionalText(description), productId]);
         if (!result.rowCount) return res.status(404).json({ success: false, message: "Product not found." });
-        return res.json({ success: true, message: "Product updated successfully.", product: result.rows[0] });
+        return res.json({ success: true, message: "Product updated and approved for AI responses.", product: result.rows[0] });
     } catch (error) {
         console.error("Update Product Error:", error);
         return res.status(500).json({ success: false, message: "Unable to update product." });

@@ -306,7 +306,7 @@ const LOCALIZED_MOCK_TEXT = {
         greeting: "Hello! Welcome to D.light support. How can I help you today?",
         language_selection: "Certainly! I’ll continue assisting you in English.",
         sales_enquiry: "D.light offers solar home systems, lanterns, TVs, and other solar products. Which type are you looking to buy?",
-        thanks: "You are welcome. Is there anything else I can help you with?",
+        thanks: "You are welcome. Feel free to reach out in future.",
         farewell: "Thank you for contacting D.light support. Goodbye!",
         identity: "I am DICSS, D.light's customer support assistant. I can help with product information, troubleshooting, payments, orders, and warranty questions. What do you need help with?",
         human_agent: "Certainly. I will connect you with a customer support agent. Please wait while we arrange assistance.",
@@ -321,7 +321,7 @@ const LOCALIZED_MOCK_TEXT = {
         greeting: "Habari! Karibu kwa huduma ya wateja ya D.light. Nikusaidie vipi leo?",
         language_selection: "Sawa! Nitaendelea kukusaidia kwa Kiswahili.",
         sales_enquiry: "D.light huuza mifumo ya sola ya nyumbani, taa za sola, runinga na bidhaa nyingine za sola. Unatafuta aina gani?",
-        thanks: "Karibu. Kuna jambo lingine ninoweza kukusaidia?",
+        thanks: "Karibu. Tafadhali jisikie huru kuwasiliana nasi tena siku zijazo.",
         farewell: "Asante kwa kuwasiliana na huduma ya D.light. Kwaheri!",
         identity: "Mimi ni DICSS, msaidizi wa huduma kwa wateja wa D.light. Ninaweza kusaidia kuhusu bidhaa, utatuzi wa matatizo, malipo, oda na dhamana. Unahitaji msaada gani?",
         human_agent: "Sawa. Nitakuunganisha na mhudumu wa huduma kwa wateja. Tafadhali subiri tunapopanga msaada.",
@@ -405,7 +405,7 @@ const answerFromSpecifications = (message, context) => {
     const specifications =
         productKnowledge.specifications || [];
 
-    if (!product || specifications.length === 0) {
+    if (!product) {
         return null;
     }
 
@@ -413,12 +413,24 @@ const answerFromSpecifications = (message, context) => {
         product.model_number ||
         product.product_name;
 
+    const description = String(product.description || "").trim();
+    const normalizedMessage = String(message || "").trim().replace(/[.!?]+$/, "").toLowerCase();
+    const productIdentifiers = [product.model_number, product.product_name]
+        .filter(Boolean)
+        .map(identifier => String(identifier).trim().toLowerCase());
+    if (description && productIdentifiers.includes(normalizedMessage)) {
+        return `Regarding ${productName}, ${description}`;
+    }
+
     const matchedSpecifications = identifySpecification(
         message,
         specifications
     );
 
     if (matchedSpecifications.length === 0) {
+        const description = String(product.description || "").trim();
+        if (description) return `Regarding ${productName}, ${description}`;
+        if (!specifications.length) return null;
         return `Thank you for contacting D.light support. We have identified your product as ${productName}, but could not find approved information that directly answers your question.`;
     }
 

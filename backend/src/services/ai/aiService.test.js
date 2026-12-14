@@ -22,6 +22,34 @@ const productContext = {
     }]
 };
 
+test("a bare approved model name returns its saved product description", () => {
+    const reply = generateMockResponse("A2", {
+        intent: "product_information",
+        product: "A2",
+        approvedKnowledge: [{ type: "product_knowledge", data: {
+            product: { product_name: "A2", model_number: "A2", description: "4X Brighter than kerosene" },
+            specifications: [
+                { specification_name: "Brightness", specification_value: "3 times brighter than kerosene" },
+                { specification_name: "Design", specification_value: "Portable light with adjustable stand" }
+            ],
+            troubleshootingGuides: []
+        }}]
+    });
+    assert.equal(reply, "Regarding A2, 4X Brighter than kerosene");
+});
+
+test("approved product descriptions can answer product information without specifications", () => {
+    const reply = generateMockResponse("Tell me about D10", {
+        intent: "product_information",
+        approvedKnowledge: [{ type: "product_knowledge", data: {
+            product: { product_name: "D10", model_number: "D10", description: "Portable solar lantern with phone charging." },
+            specifications: [],
+            troubleshootingGuides: []
+        }}]
+    });
+    assert.equal(reply, "Regarding D10, Portable solar lantern with phone charging.");
+});
+
 test("technical support gives only one approved troubleshooting step per turn", () => {
     const first = generateMockResponse("My D10 is not charging", productContext);
     assert.equal(first, "Check that the charging cable is firmly connected. What happens after you try that?");
@@ -169,6 +197,36 @@ test("general mock responses are available in Kiswahili, Sheng, and mixed langua
     assert.match(getLocalizedResponse("thanks", { language: "sw" }), /Karibu/);
     assert.match(getLocalizedResponse("greeting", { language: "sheng" }), /Niaje/);
     assert.match(getLocalizedResponse("general_help", { language: "mixed" }), /help/);
+});
+
+test("the reported language selection, solar purchase, and agent-transfer messages route correctly", () => {
+    const language = "Proceed in English";
+    const sales = "What solar products do you sell?";
+    const transfer = "Forward me to an agent";
+    assert.equal(detectIntent(language), "language_selection");
+    assert.equal(detectRequestedLanguage(language), "en");
+    assert.equal(detectIntent(sales), "sales_enquiry");
+    assert.equal(detectIntent(transfer), "human_agent");
+});
+
+test("language selection receives an acknowledgement instead of a generic prompt", () => {
+    const reply = generateMockResponse("Proceed in English", { intent: "language_selection", language: "en", responseLanguage: "en" });
+    assert.match(reply, /continue assisting you in English/i);
+});
+
+test("sales enquiry lists only the approved catalogue passed in context", () => {
+    const reply = generateMockResponse("What solar products do you sell?", {
+        intent: "sales_enquiry",
+        responseLanguage: "en",
+        approvedCatalog: [{ product_name: "D10", model_number: "D10" }, { product_name: "D10 Neo", model_number: "D10 Neo" }]
+    });
+    assert.match(reply, /D10, D10 Neo/);
+    assert.doesNotMatch(reply, /D500/);
+});
+
+test("agent-transfer request receives a direct handoff message", () => {
+    const reply = generateMockResponse("Forward me to an agent", { intent: "human_agent", responseLanguage: "en" });
+    assert.match(reply, /connect you with a customer support agent/i);
 });
 
 test("human-agent intent remains an escalation handoff response", () => {

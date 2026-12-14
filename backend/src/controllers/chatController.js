@@ -146,7 +146,7 @@ const processIncomingMessage = async ({
     const identifiedProduct = await identifyProduct(cleanMessage);
 
     const productId = getProductId(identifiedProduct);
-    const isSalesEnquiry = detectedIntent === "product_information" && /\b(buy|buying|purchase|purchasing|sell|selling|products? do you (sell|have)|available products)\b/i.test(cleanMessage);
+    const isSalesEnquiry = detectedIntent === "sales_enquiry" || (detectedIntent === "product_information" && /\b(buy|buying|purchase|purchasing|sell|selling|products? do you (sell|have)|available products)\b/i.test(cleanMessage));
     const approvedCatalog = isSalesEnquiry ? await getProducts() : null;
     const productDescription = getProductDescription(identifiedProduct);
     const identifiedProductType = getProductType(identifiedProduct);
@@ -231,6 +231,7 @@ const processIncomingMessage = async ({
 
     const aiMode = (process.env.AI_MODE || "mock").trim().toLowerCase();
     if (aiMode === "mock") {
+        if (detectedIntent === "language_selection") responseContext.intent = "language_selection";
         responseContext.conversationHistory = await getTroubleshootingHistory(conversation.id);
         const history = responseContext.conversationHistory;
         const reversedHistory = [...history].reverse();
