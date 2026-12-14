@@ -16,6 +16,7 @@ const {
     getProductKnowledge,
     searchFAQs
 } = require("../services/knowledgeBaseService");
+const { getProducts } = require("../services/catalogueService");
 
 const {
     generateAIResponse,
@@ -136,11 +137,17 @@ const processIncomingMessage = async ({
     const detectedLanguage = detectLanguage(cleanMessage);
     const detectedIntent = detectIntent(cleanMessage);
     const requestedLanguage = detectRequestedLanguage(cleanMessage);
+    const responseLanguage = requestedLanguage || detectedLanguage;
+    if (detectedIntent === "language_selection" && requestedLanguage) {
+        await pool.query("UPDATE customers SET preferred_language=$1, updated_at=CURRENT_TIMESTAMP WHERE id=$2", [requestedLanguage, customer.id]);
+    }
 
     // Identify product or category
     const identifiedProduct = await identifyProduct(cleanMessage);
 
     const productId = getProductId(identifiedProduct);
+    const isSalesEnquiry = detectedIntent === "product_information" && /\b(buy|buying|purchase|purchasing|sell|selling|products? do you (sell|have)|available products)\b/i.test(cleanMessage);
+    const approvedCatalog = isSalesEnquiry ? await getProducts() : null;
     const productDescription = getProductDescription(identifiedProduct);
     const identifiedProductType = getProductType(identifiedProduct);
 
@@ -212,13 +219,14 @@ const processIncomingMessage = async ({
     // Safety issues and exhausted diagnostics require a real escalation record.
     let escalationCase = null;
     const responseContext = {
-        language: detectedLanguage,
-        responseLanguage: requestedLanguage || detectedLanguage,
+        language: responseLanguage,
+        responseLanguage,
         requestedLanguage,
-        intent: detectedIntent,
+        intent: isSalesEnquiry ? "sales_enquiry" : detectedIntent,
         product: productDescription,
         identifiedProductType,
-        approvedKnowledge
+        approvedKnowledge,
+        approvedCatalog
     };
 
     const aiMode = (process.env.AI_MODE || "mock").trim().toLowerCase();
@@ -253,12 +261,10 @@ const processIncomingMessage = async ({
         responseContext.troubleshootingComplete = currentIsNewUnresolvedEscalation || previousExhaustedEscalation;
         responseContext.troubleshootingComplete = diagnosticsComplete;
 
-        if (currentIsNewSafetyEscalation || detectedIntent === "human_agent" || currentIsNewUnresolvedEscalation) {
+        if (currentIsNewSafetyEscalation || currentIsNewUnresolvedEscalation) {
             const reason = currentIsNewSafetyEscalation
                 ? "URGENT safety concern reported during troubleshooting. Stop routine checks and contact the customer urgently."
-                : detectedIntent === "human_agent"
-                    ? "Customer explicitly requested a human support agent."
-                    : "Approved troubleshooting questions were completed but the customer issue remains unresolved.";
+                : "Approved troubleshooting questions were completed but the customer issue remains unresolved.";
             escalationCase = await createEscalationCase(
                 conversation.id,
                 reason,
@@ -266,7 +272,9 @@ const processIncomingMessage = async ({
                 `Product: ${responseContext.product || productDescription}. Latest customer message: ${cleanMessage}`
             );
         }
-    } else if (detectedIntent === "human_agent") {
+    }
+
+    if (detectedIntent === "human_agent") {
         escalationCase = await createEscalationCase(
             conversation.id,
             "Customer explicitly requested a human support agent.",
@@ -274,7 +282,6 @@ const processIncomingMessage = async ({
             `Customer message: ${cleanMessage}`
         );
     }
-
     console.log("FINAL RESPONSE INTENT:", responseContext.intent);
     console.log("=================================");
 

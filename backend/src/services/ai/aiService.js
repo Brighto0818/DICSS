@@ -304,9 +304,12 @@ const identifySpecification = (message, specifications) => {
 const LOCALIZED_MOCK_TEXT = {
     en: {
         greeting: "Hello! Welcome to D.light support. How can I help you today?",
+        language_selection: "Certainly! I’ll continue assisting you in English.",
+        sales_enquiry: "D.light offers solar home systems, lanterns, TVs, and other solar products. Which type are you looking to buy?",
         thanks: "You are welcome. Is there anything else I can help you with?",
         farewell: "Thank you for contacting D.light support. Goodbye!",
         identity: "I am DICSS, D.light's customer support assistant. I can help with product information, troubleshooting, payments, orders, and warranty questions. What do you need help with?",
+        human_agent: "Certainly. I will connect you with a customer support agent. Please wait while we arrange assistance.",
         general_help: "I am happy to help. What would you like assistance with?",
         unknown: "I am here to help with your D.light product. What do you need assistance with?",
         payment_assistance: "I can help with your payment enquiry. What payment issue are you experiencing?",
@@ -316,9 +319,12 @@ const LOCALIZED_MOCK_TEXT = {
     },
     sw: {
         greeting: "Habari! Karibu kwa huduma ya wateja ya D.light. Nikusaidie vipi leo?",
+        language_selection: "Sawa! Nitaendelea kukusaidia kwa Kiswahili.",
+        sales_enquiry: "D.light huuza mifumo ya sola ya nyumbani, taa za sola, runinga na bidhaa nyingine za sola. Unatafuta aina gani?",
         thanks: "Karibu. Kuna jambo lingine ninoweza kukusaidia?",
         farewell: "Asante kwa kuwasiliana na huduma ya D.light. Kwaheri!",
         identity: "Mimi ni DICSS, msaidizi wa huduma kwa wateja wa D.light. Ninaweza kusaidia kuhusu bidhaa, utatuzi wa matatizo, malipo, oda na dhamana. Unahitaji msaada gani?",
+        human_agent: "Sawa. Nitakuunganisha na mhudumu wa huduma kwa wateja. Tafadhali subiri tunapopanga msaada.",
         general_help: "Niko tayari kusaidia. Unahitaji msaada kuhusu nini?",
         unknown: "Niko hapa kusaidia kuhusu bidhaa yako ya D.light. Unahitaji msaada gani?",
         payment_assistance: "Naweza kusaidia kuhusu malipo. Unapata tatizo gani la malipo?",
@@ -328,9 +334,12 @@ const LOCALIZED_MOCK_TEXT = {
     },
     sheng: {
         greeting: "Niaje! Karibu kwa D.light support. Nikusaidie aje leo?",
+        language_selection: "Sawa! Nitaendelea kukusaidia kwa Sheng.",
+        sales_enquiry: "D.light iko na solar home systems, solar lanterns, TVs na bidhaa zingine za solar. Unatafuta gani?",
         thanks: "Karibu! Kuna kitu ingine nikusaidie nayo?",
         farewell: "Asante kwa kucheck na D.light support. Tutaonana!",
         identity: "Mimi ni DICSS, customer support assistant wa D.light. Naeza kusaidia na bidhaa, troubleshooting, malipo, orders na warranty. Unahitaji help gani?",
+        human_agent: "Sawa. Nitakuunganisha na customer support agent. Tafadhali ngoja tukupangie msaada.",
         general_help: "Niko hapa kusaidia. Unataka nikusaidie na nini?",
         unknown: "Niko hapa kusaidia na product yako ya D.light. Unahitaji help gani?",
         payment_assistance: "Naweza kusaidia na payment issue. Kuna shida gani na malipo?",
@@ -340,9 +349,12 @@ const LOCALIZED_MOCK_TEXT = {
     },
     mixed: {
         greeting: "Habari! Karibu kwa D.light support. How can I help you today?",
+        language_selection: "Sawa! I’ll continue assisting you in English and Kiswahili.",
+        sales_enquiry: "D.light ina solar home systems, lanterns, TVs na solar products zingine. Which type unatafuta?",
         thanks: "Karibu, you are welcome. Nikusaidie na kitu kingine?",
         farewell: "Asante kwa contacting D.light support. Goodbye!",
         identity: "Mimi ni DICSS, D.light customer support assistant. I can help with products, troubleshooting, payments, orders na warranty. Unahitaji msaada gani?",
+        human_agent: "Sawa. I’ll connect you with a customer support agent. Tafadhali subiri tukupangie assistance.",
         general_help: "Niko hapa kukusaidia. What do you need help with?",
         unknown: "I am here kusaidia kuhusu product yako ya D.light. What do you need help with?",
         payment_assistance: "Naweza kusaidia with your payment enquiry. Unapata shida gani ya malipo?",
@@ -356,6 +368,28 @@ const getLocalizedResponse = (intent, context = {}) => {
     const language = context.responseLanguage || context.language || "en";
     const responses = LOCALIZED_MOCK_TEXT[language] || LOCALIZED_MOCK_TEXT.en;
     return responses[intent] || LOCALIZED_MOCK_TEXT.en[intent] || LOCALIZED_MOCK_TEXT.en.unknown;
+};
+
+const LANGUAGE_SELECTION_REPLIES = {
+    en: "Certainly! I’ll continue assisting you in English.",
+    sw: "Sawa! Nitaendelea kukusaidia kwa Kiswahili.",
+    sheng: "Sawa! Nitaendelea kukusaidia kwa Sheng.",
+    mixed: "Sawa! I’ll continue assisting you in English and Kiswahili."
+};
+
+const getSalesEnquiryResponse = context => {
+    const language = context.responseLanguage || context.language || "en";
+    const catalog = context.approvedCatalog || [];
+    const names = [...new Set(catalog.map(product => product.model_number || product.product_name).filter(Boolean))].slice(0, 10);
+    if (!names.length) return getLocalizedResponse("sales_enquiry", context);
+    const list = names.join(", ");
+    const replies = {
+        en: `D.light solar products include ${list}. Which product would you like to know more about?`,
+        sw: `Bidhaa za sola za D.light ni pamoja na ${list}. Ungependa kujua zaidi kuhusu ipi?`,
+        sheng: `D.light iko na hizi solar products: ${list}. Unataka kujua zaidi kuhusu gani?`,
+        mixed: `D.light ina hizi solar products: ${list}. Which one ungependa kujua zaidi?`
+    };
+    return replies[language] || replies.en;
 };
 
 const answerFromSpecifications = (message, context) => {
@@ -525,6 +559,11 @@ const isTroubleshootingFollowUp = (intent, history = []) => {
 };
 
 const generateMockResponse = (message, context = {}) => {
+    if (context.intent === "language_selection") {
+        return LANGUAGE_SELECTION_REPLIES[context.responseLanguage || context.language] || LANGUAGE_SELECTION_REPLIES.en;
+    }
+    if (context.intent === "sales_enquiry") return getSalesEnquiryResponse(context);
+    if (context.intent === "human_agent") return getLocalizedResponse("human_agent", context);
     if (["greeting", "thanks", "farewell", "identity", "general_help"].includes(context.intent)) {
         return getLocalizedResponse(context.intent, context);
     }
