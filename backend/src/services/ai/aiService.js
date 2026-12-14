@@ -429,8 +429,12 @@ const answerFromSpecifications = (message, context) => {
 
     if (matchedSpecifications.length === 0) {
         const description = String(product.description || "").trim();
-        if (description) return `Regarding ${productName}, ${description}`;
-        if (!specifications.length) return null;
+        if (!specifications.length) {
+            return description ? `Regarding ${productName}, ${description}` : null;
+        }
+        const approvedFeatures = specifications.map(spec => `${spec.specification_name}: ${spec.specification_value}`);
+        const overview = [description, ...approvedFeatures].filter(Boolean).join("\n");
+        if (overview) return `Regarding ${productName},\n${overview}`;
         return `Thank you for contacting D.light support. We have identified your product as ${productName}, but could not find approved information that directly answers your question.`;
     }
 

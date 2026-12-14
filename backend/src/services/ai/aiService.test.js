@@ -38,6 +38,28 @@ test("a bare approved model name returns its saved product description", () => {
     assert.equal(reply, "Regarding A2, 4X Brighter than kerosene");
 });
 
+test("what-about follow-ups return only the selected model's approved details", () => {
+    assert.equal(detectIntent("what about D10 Neo"), "product_information");
+    const reply = generateMockResponse("what about D10 Neo", {
+        intent: "product_information",
+        product: "D10 Neo",
+        approvedKnowledge: [{ type: "product_knowledge", data: {
+            product: { product_name: "D10 Neo", model_number: "D10 Neo", description: "Run time is 4hours" },
+            specifications: [
+                { specification_name: "Runtime - High Setting", specification_value: "8 hours" },
+                { specification_name: "Runtime - Low Setting", specification_value: "16 hours" },
+                { specification_name: "Brightness", specification_value: "24 times brighter than kerosene" }
+            ],
+            troubleshootingGuides: []
+        }}]
+    });
+    assert.match(reply, /Regarding D10 Neo/);
+    assert.match(reply, /Runtime - High Setting: 8 hours/);
+    assert.match(reply, /Runtime - Low Setting: 16 hours/);
+    assert.match(reply, /24 times brighter than kerosene/);
+    assert.doesNotMatch(reply, /20 times brighter|Runtime - High Setting: 4 hours/i);
+});
+
 test("approved product descriptions can answer product information without specifications", () => {
     const reply = generateMockResponse("Tell me about D10", {
         intent: "product_information",

@@ -251,7 +251,7 @@ const detectIntent = message => {
         "how much is"
     ];
 
-    if (containsPhrase(text, productInformationKeywords)) {
+    if (containsPhrase(text, productInformationKeywords) || /^(what|how) about\s+/.test(text)) {
         return "product_information";
     }
 

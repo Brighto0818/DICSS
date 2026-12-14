@@ -17,6 +17,8 @@ const identifyProduct = async (message) => {
 
         // 2. Retrieve approved products from PostgreSQL
         const products = await getProducts();
+        // Prefer longer model names so D10 Neo is matched before D10.
+        products.sort((left, right) => (right.model_number || "").length - (left.model_number || "").length);
 
         // 3. Check for an approved product model number
         for (const product of products) {
