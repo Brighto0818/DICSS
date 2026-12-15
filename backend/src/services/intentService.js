@@ -31,7 +31,7 @@ const detectIntent = message => {
         "continue in swahili",
         "speak swahili",
         "use swahili",
-        "swahili please",
+        "Ongea kiswahili",
         "reply in swahili",
         "respond in swahili",
         "change to swahili",
@@ -48,7 +48,7 @@ const detectIntent = message => {
 
     // 2. Human agent requests
     const humanAgentPhrases = [
-        "human agent",
+        "agent",
         "talk to an agent",
         "speak to an agent",
         "forward me to an agent",
@@ -56,7 +56,7 @@ const detectIntent = message => {
         "forward me to an agent now",
         "forward me to customer service",
         "connect me with an agent",
-        "transfer me",
+        "connect me with customer service",
         "speak with an agent",
         "talk with an agent",
         "escalate me to an agent",
@@ -67,7 +67,7 @@ const detectIntent = message => {
         "i need an agent",
         "get me an agent",
         "customer care",
-        "customer service representative",
+        "customer service",
         "real person",
         "talk to someone",
         "speak to someone",
@@ -76,7 +76,7 @@ const detectIntent = message => {
         "agent please",
         "talk to customer care",
         "speak to customer care",
-        "human support",
+        "Please call me",
         "live agent"
     ];
 
@@ -92,6 +92,10 @@ const detectIntent = message => {
         "order status",
         "delivery status",
         "my delivery",
+        "order yangu",
+        "order imefika wapi",
+        "siku gani",
+        "lini",
         "order number",
         "delivery date"
     ];
@@ -112,7 +116,12 @@ const detectIntent = message => {
         "deposit",
         "balance",
         "loan payment",
-        "payment confirmation",
+        "token",
+        "malipo",
+        "kulipa",
+        "nimelipa",
+        "nmelipa",
+        "nmelipia",
         "payment failed"
     ];
 
@@ -159,6 +168,9 @@ const detectIntent = message => {
         "error",
         "keeps switching off",
         "keeps turning off",
+        "haiwaki",
+        "imeharibika",
+        "haifanyi",
         "overheating"
     ];
 
@@ -172,14 +184,14 @@ const detectIntent = message => {
         "what products do you have",
         "what solar products do you have",
         "what can i buy",
-        "i want to buy solar",
-        "i want to purchase solar",
-        "i want to purchase a solar",
-        "i want to buy a solar",
-        "i want to buy a solar system",
-        "i want to purchase a solar system",
-        "i want to buy a solar home system",
-        "i want to purchase a solar home system",
+        "procucts available",
+        "dlight products",
+        "Nataka kununua solar",
+        "Nataka kununua",
+        "naeza ona solar products",
+        "mko na solar gani",
+        "mko na bidhaa gani",
+        "Mnauza",
         "i want to buy",
         "i want to purchase",
         "looking to buy solar",
@@ -266,7 +278,7 @@ const detectIntent = message => {
     }
 
     // 11. Farewell
-    if (/^(bye|goodbye|see you|kwa heri|tutaonana)$/.test(text)) {
+    if (/^(bye|goodbye|see you|kwa heri|tuonane|tutaonana)$/.test(text)) {
         return "farewell";
     }
 
@@ -289,8 +301,8 @@ const detectIntent = message => {
         "help with",
         "assist me",
         "can you help",
-        "i have a question",
-        "question about",
+        "kuuliza",
+        "question",
         "enquiry about",
         "inquiry about",
         "help me"

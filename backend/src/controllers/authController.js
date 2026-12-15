@@ -2,9 +2,9 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const pool = require("../config/database.js");
 
-const cookieOptions = () => ({
+const cookieOptions = req => ({
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: req.secure || req.get("x-forwarded-proto")?.split(",")[0].trim() === "https",
     sameSite: "lax",
     maxAge: 8 * 60 * 60 * 1000,
     path: "/"
@@ -68,8 +68,8 @@ const loginUser = async (req, res) => {
             process.env.JWT_SECRET,
             { expiresIn: "8h" }
         );
-        res.cookie("dicss_session", token, cookieOptions());
-        res.clearCookie("dicss_admin_token", { ...cookieOptions(), maxAge: undefined });
+        res.cookie("dicss_session", token, cookieOptions(req));
+        res.clearCookie("dicss_admin_token", { ...cookieOptions(req), maxAge: undefined });
 
         return res.json({
             success: true,
@@ -96,8 +96,8 @@ const logoutUser = async (req, res) => {
         if (req.user.role === "agent") {
             await pool.query("UPDATE agent_users SET availability_status = 'offline', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [req.user.id]);
         }
-        res.clearCookie("dicss_session", { ...cookieOptions(), maxAge: undefined });
-        res.clearCookie("dicss_admin_token", { ...cookieOptions(), maxAge: undefined });
+        res.clearCookie("dicss_session", { ...cookieOptions(req), maxAge: undefined });
+        res.clearCookie("dicss_admin_token", { ...cookieOptions(req), maxAge: undefined });
         return res.json({ success: true, message: "Signed out." });
     } catch (error) {
         console.error("User Logout Error:", error);
@@ -157,7 +157,7 @@ const confirmAvailability = async (req, res) => {
             display_name: agent.display_name || [agent.first_name, agent.last_name].filter(Boolean).join(" ") || agent.username,
             availability_status: status
         }, process.env.JWT_SECRET, { expiresIn: "8h" });
-        res.cookie("dicss_session", token, cookieOptions());
+        res.cookie("dicss_session", token, cookieOptions(req));
         return res.json({ success: true, message: "Availability confirmed.", user: { ...agent, role: "agent" } });
     } catch (error) {
         console.error("Availability Confirmation Error:", error);

@@ -13,6 +13,7 @@ router.get("/stats", dashboardController.getDashboardStats);
 
 // Conversations
 router.get("/conversations", dashboardController.getConversations);
+router.post("/conversations/:id/read", dashboardController.markConversationAsRead);
 router.get("/conversations/:id/thread", agentConversationController.getConversationThread);
 router.post("/conversations/:id/replies", agentConversationController.replyToConversation);
 router.get(

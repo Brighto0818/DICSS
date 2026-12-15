@@ -1,4 +1,5 @@
 const pool = require("../config/database");
+const { ensureReadTrackingTable } = require("../services/readTrackingService");
 
 const optionalText = value => {
     if (value === undefined || value === null) return null;
@@ -35,6 +36,7 @@ const getDashboardStats = async (req, res) => {
 const getConversations = async (req, res) => {
     try {
         const isAdmin = req.user?.role === "admin";
+        await ensureReadTrackingTable();
         const result = await pool.query(`
             SELECT
                 c.id AS conversation_id,
@@ -50,6 +52,7 @@ const getConversations = async (req, res) => {
                 latest.message_text AS latest_message,
                 latest.sender_type AS latest_sender,
                 latest.sent_at AS latest_message_time,
+                (read_state.conversation_id IS NOT NULL AND read_state.read_at >= COALESCE(latest_customer.sent_at, c.started_at)) AS is_read,
                 (NOT $1::boolean AND $5::text = 'online' AND c.started_at > $4::timestamp AND (c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3)))) AS is_new
             FROM conversations c
             LEFT JOIN customers cu ON c.customer_id = cu.id
@@ -60,16 +63,51 @@ const getConversations = async (req, res) => {
                 ORDER BY sent_at DESC, id DESC
                 LIMIT 1
             ) latest ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT sent_at FROM messages
+                WHERE conversation_id = c.id AND sender_type IN ('customer', 'user')
+                ORDER BY sent_at DESC, id DESC LIMIT 1
+            ) latest_customer ON TRUE
+            LEFT JOIN conversation_read_states read_state
+                ON read_state.conversation_id = c.id
+                AND read_state.user_role = $6
+                AND read_state.user_id = $7
             WHERE $1::boolean
                 OR c.assigned_agent IS NULL
                 OR LOWER(c.assigned_agent) IN (LOWER($2), LOWER($3))
             ORDER BY c.started_at DESC
-        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline"]);
+        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline", req.user?.role, req.user?.id]);
 
         return res.json({ success: true, count: result.rows.length, conversations: result.rows });
     } catch (error) {
         console.error("Get Conversations Error:", error);
         return res.status(500).json({ success: false, message: "Unable to retrieve conversations." });
+    }
+};
+
+const markConversationAsRead = async (req, res) => {
+    const conversationId = Number(req.params.id);
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+        return res.status(400).json({ success: false, message: "Invalid conversation ID." });
+    }
+    try {
+        await ensureReadTrackingTable();
+        const user = req.user;
+        const result = await pool.query(`
+            INSERT INTO conversation_read_states (user_role, user_id, conversation_id, read_at)
+            SELECT $1, $2, c.id, CURRENT_TIMESTAMP
+            FROM conversations c
+            WHERE c.id = $3
+              AND ($4::boolean OR c.assigned_agent IS NULL OR LOWER(c.assigned_agent) IN (LOWER($5), LOWER($6)))
+            ON CONFLICT (user_role, user_id, conversation_id)
+            DO UPDATE SET read_at = CURRENT_TIMESTAMP
+            RETURNING conversation_id
+        `, [user.role, user.id, conversationId, user.role === "admin", user.username || "", user.display_name || user.username || ""]);
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Conversation not found or not assigned to you." });
+        return res.json({ success: true, conversationId, is_read: true });
+    } catch (error) {
+        console.error("Mark Conversation Read Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to mark the conversation as read." });
     }
 };
 
@@ -106,6 +144,7 @@ const getConversationMessages = async (req, res) => {
 const getEscalations = async (req, res) => {
     try {
         const isAdmin = req.user?.role === "admin";
+        await ensureReadTrackingTable();
         const result = await pool.query(`
             SELECT
                 e.id AS escalation_id,
@@ -120,15 +159,25 @@ const getEscalations = async (req, res) => {
                 e.assigned_agent,
                 e.created_at,
                 e.resolved_at,
+                (read_state.conversation_id IS NOT NULL AND read_state.read_at >= COALESCE(latest_customer.sent_at, c.started_at)) AS is_read,
                 (NOT $1::boolean AND $5::text = 'online' AND e.created_at > $4::timestamp AND ((e.assigned_agent IS NULL AND c.assigned_agent IS NULL) OR LOWER(COALESCE(e.assigned_agent,c.assigned_agent,'')) IN (LOWER($2),LOWER($3)))) AS is_new
             FROM escalation_cases e
             LEFT JOIN conversations c ON e.conversation_id = c.id
             LEFT JOIN customers cu ON c.customer_id = cu.id
+            LEFT JOIN LATERAL (
+                SELECT sent_at FROM messages
+                WHERE conversation_id = c.id AND sender_type IN ('customer', 'user')
+                ORDER BY sent_at DESC, id DESC LIMIT 1
+            ) latest_customer ON TRUE
+            LEFT JOIN conversation_read_states read_state
+                ON read_state.conversation_id = c.id
+                AND read_state.user_role = $6
+                AND read_state.user_id = $7
             WHERE $1::boolean
                 OR (e.assigned_agent IS NULL AND c.assigned_agent IS NULL)
                 OR LOWER(COALESCE(e.assigned_agent, c.assigned_agent, '')) IN (LOWER($2), LOWER($3))
             ORDER BY e.created_at DESC
-        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline"]);
+        `, [isAdmin, req.user?.username || "", req.user?.display_name || req.user?.username || "", req.user?.last_login_at || new Date(0), req.user?.availability_status || "offline", req.user?.role, req.user?.id]);
 
         return res.json({ success: true, count: result.rows.length, escalations: result.rows });
     } catch (error) {
@@ -241,6 +290,7 @@ module.exports = {
     getDashboardStats,
     getConversations,
     getConversationMessages,
+    markConversationAsRead,
     getEscalations,
     getCustomers,
     getProductCategories,

@@ -731,6 +731,24 @@ body.conversation-modal-open { overflow: hidden; }
 .agent-status-toggle { min-width: 74px; }
 #logs-table td { white-space: normal; }
 
+.mark-read-button {
+    display: inline-grid;
+    width: 26px;
+    height: 26px;
+    place-items: center;
+    margin-left: 5px;
+    border: 1px solid #B7E4C7;
+    border-radius: 50%;
+    color: #157347;
+    background: #EAF8F0;
+    font-size: 14px;
+    font-weight: 800;
+}
+.mark-read-button:hover { background: #D7F1E1; }
+.read-state { display: inline-block; padding: 4px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; }
+.read-state.read { color: #157347; background: #EAF8F0; }
+.read-state.unread { color: #9A6700; background: #FFF4D6; }
+
 /* Agent new-work indicators */
 .nav-new-count { margin-left: -7px; padding: 2px 6px; border-radius: 10px; color: #fff; background: #DC3545; font-size: 10px; font-weight: 800; }
 .new-work-row { background: #FFF9E8; }
@@ -744,4 +762,62 @@ body.conversation-modal-open { overflow: hidden; }
     .header-actions { width: 100%; flex-wrap: wrap; }
     .panel { padding: 15px; }
     .table-wrapper { width: 100%; }
+}
+.escalation-action-header,
+.escalation-action-cell {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    min-width: 140px;
+    background: #fff;
+}
+.escalation-action-header {
+    z-index: 3;
+    background: #F8FAFD;
+}
+.escalation-action-cell .primary-button {
+    min-width: 120px;
+    padding: 8px 10px;
+    white-space: nowrap;
+}
+
+/* Fixed sidebar with an independently scrolling main content area */
+#workspace-view {
+    display: flex;
+    width: 100%;
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+}
+#workspace-sidebar {
+    width: 250px;
+    height: 100vh;
+    flex: 0 0 250px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#workspace-view > #main-content {
+    min-width: 0;
+    height: 100vh;
+    overflow: hidden;
+}
+#workspace-view > #main-content > .topbar {
+    flex: 0 0 85px;
+}
+#page-content {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+}
+@media (max-width: 700px) {
+    #workspace-sidebar {
+        width: 65px;
+        flex-basis: 65px;
+    }
 }

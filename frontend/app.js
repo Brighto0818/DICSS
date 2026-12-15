@@ -10,6 +10,9 @@ let customers = [];
 let products = [];
 let editingProductId = null;
 let activeConversationPeriod = "all";
+let conversationReadFilter = "all";
+let ticketReadFilter = "all";
+let escalationReadFilter = "all";
 
 const getElement = id => document.getElementById(id);
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[char]);
@@ -134,11 +137,21 @@ async function signOut() {
     showSignIn("You have signed out.", "success");
 }
 
+const renderReadAction = (item, enabled) => {
+    if (!enabled) return "";
+    if (item.is_read) return '<span class="read-state read">Read</span>';
+    return `<button class="mark-read-button" type="button" title="Mark as read" aria-label="Mark conversation ${escapeHTML(conversationId(item))} as read" data-mark-read-id="${escapeHTML(conversationId(item))}">✓</button>`;
+};
+
 function renderTickets(rows, tableId) {
     const body = getElement(tableId);
     if (!body) return;
-    if (!rows.length) { body.innerHTML = '<tr><td colspan="6" class="empty-state">No conversations found.</td></tr>'; return; }
-    body.innerHTML = rows.map(item => `<tr><td><button class="primary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Chat</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td><td></td></tr>`).join("");
+    const isTicketPage = tableId === "all-ticket-table";
+    if (isTicketPage) rows = rows.filter(item => matchesReadFilter(item, ticketReadFilter));
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="empty-state">No conversations found.</td></tr>'; return; }
+    body.innerHTML = rows.map(item => isTicketPage
+        ? `<tr class="${item.is_read ? "" : "unread-row"}"><td><button class="primary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Chat #${escapeHTML(conversationId(item))}</button> ${renderReadAction(item, true)}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td><td>${escapeHTML(item.priority || "Normal")} ${newWorkBadge(item.is_new)}</td></tr>`
+        : `<tr><td><button class="primary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">Chat</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td><span class="status ${escapeHTML(formatStatus(conversationStatus(item)))}">${escapeHTML(statusLabel(conversationStatus(item)))}</span></td></tr>`).join("");
 }
 
 let activeConversationId = null;
@@ -169,6 +182,7 @@ async function openConversationThread(conversationIdValue) {
         getElement("conversation-thread-title").textContent = `Conversation #${activeConversationId}`;
         getElement("conversation-thread-subtitle").textContent = `${customerName(item || result.conversation)} · ${result.conversation.whatsapp_number || "WhatsApp"}`;
         renderConversationThread(result.messages || []);
+        await markConversationRead(activeConversationId);
         let notice = getElement("conversation-ai-pause-notice");
         if (!notice) {
             notice = document.createElement("p");
@@ -234,6 +248,32 @@ function conversationsForPeriod(period, now = new Date()) {
     });
 }
 
+const matchesReadFilter = (item, filter) => filter === "all" || (filter === "read" ? Boolean(item.is_read) : !item.is_read);
+
+async function markConversationRead(conversationIdValue) {
+    try {
+        await fetchAPI(`/conversations/${encodeURIComponent(conversationIdValue)}/read`, { method: "POST" });
+        const id = String(conversationIdValue);
+        conversations = conversations.map(item => String(conversationId(item)) === id ? { ...item, is_read: true } : item);
+        escalations = escalations.map(item => String(item.conversation_id) === id ? { ...item, is_read: true } : item);
+        const unreadConversations = conversations.filter(item => !item.is_read).length;
+        getElement("conversation-nav-count").textContent = unreadConversations;
+        getElement("conversation-nav-count").hidden = unreadConversations === 0;
+        getElement("ticket-nav-count").textContent = unreadConversations;
+        getElement("ticket-nav-count").hidden = unreadConversations === 0;
+        const unreadEscalations = escalations.filter(item => !item.is_read).length;
+        getElement("escalation-nav-count").textContent = unreadEscalations;
+        getElement("escalation-nav-count").hidden = unreadEscalations === 0;
+        renderConversationList();
+        renderTickets(conversations, "all-ticket-table");
+        renderEscalationRows();
+        return true;
+    } catch (error) {
+        console.error("Unable to mark conversation as read:", error);
+        return false;
+    }
+}
+
 function renderConversationPeriodCounts() {
     for (const period of ["all", "today", "yesterday", "weekly", "monthly"]) {
         const count = document.getElementById(`conversation-count-${period}`);
@@ -242,12 +282,12 @@ function renderConversationPeriodCounts() {
 }
 
 function renderConversationList() {
-    const filtered = conversationsForPeriod(activeConversationPeriod);
+    const filtered = conversationsForPeriod(activeConversationPeriod).filter(item => matchesReadFilter(item, conversationReadFilter));
     const tbody = getElement("conversation-table");
     const emptyMessage = currentUser?.role === "agent"
         ? "No conversations are available for this agent yet. New unassigned conversations appear here."
         : "No conversations in this period.";
-    tbody.innerHTML = filtered.length ? filtered.map(item => `<tr class="${item.is_new ? "new-work-row" : ""}"><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">View</button></td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td><td>${newWorkBadge(item.is_new)}</td></tr>`).join("") : `<tr><td colspan="8">${escapeHTML(emptyMessage)}</td></tr>`;
+    tbody.innerHTML = filtered.length ? filtered.map(item => `<tr class="${item.is_new ? "new-work-row" : ""} ${item.is_read ? "" : "unread-row"}"><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(conversationId(item))}">View</button> ${renderReadAction(item, true)}</td><td>#${escapeHTML(conversationId(item))}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.latest_message || "No message")}</td><td>${escapeHTML(item.channel || "WhatsApp")}</td><td>${escapeHTML(statusLabel(conversationStatus(item)))}</td><td>${escapeHTML(formatDate(item.started_at))}</td><td>${newWorkBadge(item.is_new)}</td></tr>`).join("") : `<tr><td colspan="8">${escapeHTML(emptyMessage)}</td></tr>`;
 }
 
 async function loadConversations() {
@@ -256,24 +296,36 @@ async function loadConversations() {
     renderTickets(conversations.slice(0, 4), "ticket-table");
     renderTickets(conversations, "all-ticket-table");
     renderConversationPeriodCounts();
+    const unreadConversations = conversations.filter(item => !item.is_read);
+    getElement("conversation-nav-count").textContent = unreadConversations.length;
+    getElement("conversation-nav-count").hidden = unreadConversations.length === 0;
+    getElement("ticket-nav-count").textContent = unreadConversations.length;
+    getElement("ticket-nav-count").hidden = unreadConversations.length === 0;
     const freshConversations = conversations.filter(item => item.is_new);
     getElement("new-conversation-nav-count").textContent = freshConversations.length;
     getElement("new-conversation-nav-count").hidden = !freshConversations.length;
     renderConversationList();
-    getElement("conversation-nav-count").textContent = conversations.length;
     const activity = getElement("activity-list");
     const recent = [...conversations].sort((a,b)=>new Date(b.latest_message_time||b.started_at||0)-new Date(a.latest_message_time||a.started_at||0)).slice(0,5);
     activity.innerHTML = recent.length ? recent.map(item=>`<div class="activity-item"><div class="activity-details"><strong>${escapeHTML(customerName(item))}</strong><p>${escapeHTML(item.latest_message||"Conversation created")}</p><small>${escapeHTML(formatDate(item.latest_message_time||item.started_at))}</small></div></div>`).join("") : "<p>No recent activity.</p>";
+}
+
+function renderEscalationRows() {
+    const filteredEscalations = escalations.filter(item => matchesReadFilter(item, escalationReadFilter));
+    getElement("escalation-table").innerHTML = filteredEscalations.length ? filteredEscalations.map(item=>`<tr class="${item.is_new ? "new-work-row" : ""}"><td class="escalation-action-cell"><button class="primary-button escalation-conversation-button" type="button" data-conversation-id="${escapeHTML(item.conversation_id)}">View &amp; Reply</button></td><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td><td>${newWorkBadge(item.is_new)}</td><td><span class="read-state ${item.is_read ? "read" : "unread"}">${item.is_read ? "Read" : "Unread"}</span></td></tr>`).join("") : '<tr><td colspan="10">No escalations found.</td></tr>';
 }
 
 async function loadEscalations() {
     const data = await fetchAPI("/escalations");
     escalations = data.escalations || [];
     getElement("escalation-nav-count").textContent = escalations.length;
+    const unreadEscalations = escalations.filter(item => !item.is_read);
+    getElement("escalation-nav-count").textContent = unreadEscalations.length;
+    getElement("escalation-nav-count").hidden = unreadEscalations.length === 0;
     const freshEscalations = escalations.filter(item => item.is_new);
     getElement("new-escalation-nav-count").textContent = freshEscalations.length;
     getElement("new-escalation-nav-count").hidden = !freshEscalations.length;
-    getElement("escalation-table").innerHTML = escalations.length ? escalations.map(item=>`<tr class="${item.is_new ? "new-work-row" : ""}"><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td><td>${newWorkBadge(item.is_new)}</td></tr>`).join("") : '<tr><td colspan="8">No escalations found.</td></tr>';
+    renderEscalationRows();
 }
 
 async function loadCustomers() {
@@ -533,11 +585,18 @@ async function createAgent(event) {
 }
 
 const pageTitles = { dashboard: "Dashboard", conversations: "Conversations", tickets: "All Tickets", escalations: "Escalations", customers: "Customers", products: "Products", agents: "Agent Management", reports: "Reports", logs: "Logs", settings: "Settings" };
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+
 function navigateTo(pageId) {
     const page = getElement(pageId);
     if (!page || (page.classList.contains("admin-only") && currentUser?.role !== "admin")) return;
     document.querySelectorAll(".page").forEach(item=>item.classList.toggle("active", item===page));
     document.querySelectorAll(".nav-item").forEach(item=>item.classList.toggle("active", item.dataset.page===pageId));
+    const resetPageScroll = () => {
+        getElement("page-content").scrollTop = 0;
+    };
+    resetPageScroll();
+    requestAnimationFrame(resetPageScroll);
     getElement("page-title").textContent = pageTitles[pageId] || "Dashboard";
     getElement("page-name").textContent = pageTitles[pageId] || "Dashboard";
     if (pageId === "logs" && currentUser?.role === "admin") loadAdminLogs();
@@ -598,11 +657,32 @@ document.addEventListener("DOMContentLoaded", () => {
     getElement("show-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=false;getElement("agent-form").elements.namedItem("username").focus();});
     getElement("cancel-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=true;getElement("agent-form").reset();});
     getElement("agent-form").addEventListener("submit",createAgent);
+    getElement("escalation-table").addEventListener("click", event => {
+        const button = event.target.closest(".escalation-conversation-button");
+        if (button?.dataset.conversationId) openConversationThread(button.dataset.conversationId);
+    });
     ["conversation-table", "ticket-table", "all-ticket-table"].forEach(tableId => {
         getElement(tableId).addEventListener("click", event => {
+            const markReadButton = event.target.closest(".mark-read-button");
+            if (markReadButton) {
+                markConversationRead(markReadButton.dataset.markReadId);
+                return;
+            }
             const button = event.target.closest(".open-conversation-button");
             if (button) openConversationThread(button.dataset.conversationId);
         });
+    });
+    getElement("conversation-read-filter").addEventListener("change", event => {
+        conversationReadFilter = event.target.value;
+        renderConversationList();
+    });
+    getElement("ticket-read-filter").addEventListener("change", event => {
+        ticketReadFilter = event.target.value;
+        filterTickets();
+    });
+    getElement("escalation-read-filter").addEventListener("change", event => {
+        escalationReadFilter = event.target.value;
+        loadEscalations();
     });
     const closeConversationModal = () => {
         getElement("conversation-thread-panel").hidden = true;
@@ -640,7 +720,7 @@ document.addEventListener("DOMContentLoaded", () => {
     getElement("product-search").addEventListener("input",event=>{const term=event.target.value.toLowerCase().trim();renderProducts(products.filter(item=>[item.product_name,item.model_number,item.product_series,item.description,item.category_name].join(" ").toLowerCase().includes(term)));});
     getElement("ticket-search").addEventListener("input",filterTickets);
     getElement("status-filter").addEventListener("change",filterTickets);
-    showSignIn();
+    restoreSession();
 });
 
 function filterTickets() {

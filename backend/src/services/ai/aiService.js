@@ -503,7 +503,7 @@ const getAnsweredDiagnostics = history => {
         const answer = String(customer.message_text || "").toLowerCase();
         const isLegacyCombinedSafetyQuestion = /sound.*smell.*heat|smell.*heat/i.test(question);
         if (isLegacyCombinedSafetyQuestion) {
-            if (/none of (the )?above|nothing|no unusual|hakuna/i.test(answer)) {
+            if (/none of (the )?above|nothing|no|hakuna/i.test(answer)) {
                 answered.add("sound"); answered.add("smell"); answered.add("heat");
             } else {
                 if (/sound|noise|sauti/i.test(answer)) answered.add("sound");
@@ -530,7 +530,7 @@ const hasCompletedDiagnostics = history => getAnsweredDiagnostics(history).size 
 
 const isUrgentSafetyIssue = message => {
     const text = String(message || "").toLowerCase();
-    if (/none of (the )?above|nothing|no unusual|hakuna/i.test(text)) return false;
+    if (/none of (the )?above|nothing|no|hakuna/i.test(text)) return false;
     const hazards = ["burning smell", "burning odor", "burning odour", "smell", "odor", "odour", "harufu", "smoke", "moshi", "sparks", "spark", "electric shock", "shock", "overheating", "overheat", "too hot"];
     return hazards.some(hazard => {
         const index = text.indexOf(hazard);
@@ -549,7 +549,7 @@ const generateTroubleshootingResponse = (message, context = {}) => {
     const priorIssue = [...history].reverse().find(item => item.sender_type === "customer" && item.detected_intent === "technical_support")?.message_text;
     const currentIssue = context.currentIssue || priorIssue || message;
     if (context.troubleshootingComplete) {
-        return "We have completed the available checks, but the charging issue is still unresolved. I am escalating this to a D.light support specialist for follow-up.";
+        return "We have completed the available checks, but the issue is still unresolved. I am escalating this to a D.light support specialist for follow-up.";
     }
 
     const guide = getTroubleshootingGuide({ ...context, currentIssue });
