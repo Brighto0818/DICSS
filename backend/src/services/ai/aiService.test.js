@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics, getLocalizedResponse } = require("./aiService");
+const { generateAIResponse, generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics, getLocalizedResponse } = require("./aiService");
 const { detectIntent, detectSocialIntent } = require("../intentService");
 const { detectLanguage, detectRequestedLanguage } = require("../languageService");
 
@@ -211,6 +211,13 @@ test("social intents separate greetings, acknowledgements, and thanks from suppo
     assert.equal(detectIntent("I need payment help"), "payment_assistance");
     assert.equal(detectIntent("i want to buy solar"), "sales_enquiry");
     assert.equal(detectIntent("My D10 is not charging"), "technical_support");
+});
+
+test("the main AI entry point routes social intents through localized responses", async () => {
+    const acknowledgement = await generateAIResponse("Sawa", { intent: "acknowledgement", responseLanguage: "sw" });
+    const greeting = await generateAIResponse("Hello", { intent: "greeting", responseLanguage: "en" });
+    assert.match(acknowledgement, /nimeelewa/i);
+    assert.match(greeting, /Welcome to D.light support/i);
 });
 
 test("acknowledgements receive a brief localized response", () => {
