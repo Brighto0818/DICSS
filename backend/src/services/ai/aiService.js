@@ -1231,113 +1231,29 @@ ${message}
 // ==========================================
 
 const generateAIResponse = async (message, context = {}) => {
-
-    try {
-
-        if (
-            typeof message !== "string" ||
-            message.trim() === ""
-        ) {
-            throw new Error("A valid customer message is required.");
-        }
-
-        // MOCK MODE
-        if (AI_MODE === "mock") {
-            console.log("DICSS is running in MOCK mode.");
-
-            return generateMockResponse(message, context);
-        }
-
-        // Safety responses must never be generated freely by an AI model.
-        // The existing controller/escalation service must perform the
-        // actual escalation action.
-        if (
-            context.safetyEscalatedPreviously ||
-            context.urgentSafetyIssue ||
-            isUrgentSafetyIssue(message)
-        ) {
-            return generateMockResponse(message, context);
-        }
-
-        // These intents remain controlled by the existing DICSS logic.
-        // Gemini should not independently handle payments, orders,
-        // troubleshooting, language switching or escalation decisions.
-        const controlledIntents = [
-            "greeting",
-            "acknowledgement",
-            "thanks",
-            "farewell",
-            "identity",
-            "general_help",
-            "language_selection",
-            "sales_enquiry",
-            "human_agent",
-            "technical_support",
-            "payment_assistance",
-            "order_tracking",
-            "warranty_support"
-        ];
-
-        if (controlledIntents.includes(context.intent)) {
-            return generateMockResponse(message, context);
-        }
-
-        // GEMINI MODE
-        if (AI_MODE === "gemini") {
-
-            // Do not ask Gemini to invent product facts when no approved
-            // knowledge has been supplied by the DICSS knowledge service.
-            if (
-                !context.approvedKnowledge ||
-                context.approvedKnowledge.length === 0
-            ) {
-                return generateMockResponse(message, context);
-            }
-
-            console.log("DICSS is using Google Gemini.");
-            console.log("[DICSS AI] Selected engine: GEMINI");
-            console.log("[DICSS AI] Intent:", context.intent);
-            console.log("[DICSS AI] Approved knowledge:",
-    Boolean(context?.approvedKnowledge?.length)
-);
-
-            return await generateGeminiResponse(message, context);
-        }
-
-        // OPENAI MODE
-        if (AI_MODE === "live" || AI_MODE === "openai") {
-
-            console.log("DICSS is using OpenAI.");
-
-            return await generateOpenAIResponse(message, context);
-        }
-
-        throw new Error(
-            "Invalid AI_MODE. Use mock, gemini, openai or live."
-        );
-
-    } catch (error) {
-
-        console.error(
-    "[DICSS AI] Gemini failed; falling back to MOCK:",
-    error.message
-     );
-        // If Gemini is unavailable, keep DICSS operational using
-        // the existing mock response engine.
-        if (AI_MODE === "gemini") {
-            console.warn(
-                "Gemini failed. DICSS is falling back to MOCK mode."
-            );
-
-            return generateMockResponse(message, context);
-        }
-
-        throw error;
+    if (typeof message !== "string" || !message.trim()) {
+        throw new Error("A valid customer message is required.");
     }
+
+    if (AI_MODE === "mock") {
+        console.log("DICSS is running in explicitly configured MOCK mode.");
+        return generateMockResponse(message, context);
+    }
+
+    if (AI_MODE === "gemini") {
+        console.log("[DICSS AI] Selected engine: GEMINI; intent:", context.intent || "unknown");
+        return generateGeminiResponse(message, context);
+    }
+
+    if (AI_MODE === "live" || AI_MODE === "openai") {
+        console.log("[DICSS AI] Selected engine: OPENAI");
+        return generateOpenAIResponse(message, context);
+    }
+
+    throw new Error("Invalid AI_MODE: " + AI_MODE + ". Use mock, gemini, openai or live.");
 };
 
 
-// ==========================================
 // 20. EXPORT FUNCTIONS
 // ==========================================
 

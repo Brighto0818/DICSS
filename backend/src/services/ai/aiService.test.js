@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const path = require("node:path");
 const { generateAIResponse, generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics, getLocalizedResponse } = require("./aiService");
 const { detectIntent, detectSocialIntent } = require("../intentService");
 const { detectLanguage, detectRequestedLanguage } = require("../languageService");
@@ -214,15 +216,25 @@ test("social intents separate greetings, acknowledgements, and thanks from suppo
     assert.equal(detectIntent("My D10 is not charging"), "technical_support");
 });
 
-test("the main AI entry point routes social intents through localized responses", async () => {
-    const acknowledgement = await generateAIResponse("Sawa", { intent: "acknowledgement", responseLanguage: "sw" });
-    const greeting = await generateAIResponse("Hello", { intent: "greeting", responseLanguage: "en" });
-    const detectedSocialReply = await generateAIResponse("sawa", { intent: detectIntent("sawa"), responseLanguage: "sw" });
-    const farewell = await generateAIResponse("bye", { intent: detectIntent("bye"), responseLanguage: "en" });
-    assert.match(detectedSocialReply, /nimeelewa/i);
-    assert.match(farewell, /Goodbye/i);
-    assert.match(acknowledgement, /nimeelewa/i);
-    assert.match(greeting, /Welcome to D.light support/i);
+test("mock mode can be selected explicitly without changing the default AI mode", () => {
+    const aiServicePath = path.resolve(__dirname, "aiService.js");
+    const output = execFileSync(process.execPath, ["-e", `
+        const ai = require(${JSON.stringify(aiServicePath)});
+        ai.generateAIResponse("sawa", { intent: "acknowledgement", responseLanguage: "sw" })
+            .then(reply => process.stdout.write(reply));
+    `], {
+        env: { ...process.env, AI_MODE: "mock" },
+        encoding: "utf8"
+    });
+    assert.match(output, /nimeelewa/i);
+});
+
+test("Gemini mode does not invoke mock for controlled intents or missing knowledge", () => {
+    const source = require("node:fs").readFileSync(path.resolve(__dirname, "aiService.js"), "utf8");
+    const entry = source.slice(source.indexOf("const generateAIResponse = async"), source.indexOf("// 20. EXPORT FUNCTIONS"));
+    assert.match(entry, /if \(AI_MODE === "gemini"\)\s*\{[\s\S]*?return generateGeminiResponse\(message, context\)/);
+    assert.doesNotMatch(entry, /AI_MODE === "gemini"[\s\S]*?return generateMockResponse/);
+    assert.doesNotMatch(entry, /falling back to MOCK|Gemini failed\. DICSS is falling back/i);
 });
 
 test("acknowledgements receive a brief localized response", () => {
