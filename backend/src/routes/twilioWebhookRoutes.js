@@ -64,7 +64,7 @@ router.post("/twilio", async (req, res) => {
         console.error("Twilio WhatsApp Webhook Error:", error);
 
         const reply = escapeXML(
-            "We are sorry, but we are temporarily unable to process your request. Please try again shortly."
+            "We are temporarily unable to process your message because our AI service is unavailable. Please try again shortly."
         );
 
         res.type("text/xml").status(200).send(`

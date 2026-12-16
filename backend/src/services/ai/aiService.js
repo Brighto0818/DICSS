@@ -304,7 +304,7 @@ const LOCALIZED_MOCK_TEXT = {
     en: {
         greeting: "Hello! Welcome to D.light support. How can I help you today?",
         acknowledgement: "Understood. Let me know if you need help with anything else.",
-        language_selection: "Certainly! I’ll continue assisting you in English.",
+        language_selection: "Certainly! Iâ€™ll continue assisting you in English.",
         sales_enquiry: "D.light offers solar home systems, lanterns, TVs, and other solar products. Which type are you looking to buy?",
         thanks: "You are welcome. Feel free to reach out in future.",
         farewell: "Thank you for contacting D.light support. Goodbye!",
@@ -355,12 +355,12 @@ const LOCALIZED_MOCK_TEXT = {
     mixed: {
         greeting: "Habari! Karibu kwa D.light support. How can I help you today?",
         acknowledgement: "Sawa, nimeelewa. Let me know if you need help with anything else.",
-        language_selection: "Sawa! I’ll continue assisting you in English and Kiswahili.",
+        language_selection: "Sawa! Iâ€™ll continue assisting you in English and Kiswahili.",
         sales_enquiry: "D.light ina solar home systems, lanterns, TVs na solar products zingine. Which type unatafuta?",
         thanks: "Karibu, you are welcome. Nikusaidie na kitu kingine?",
         farewell: "Asante kwa contacting D.light support. Goodbye!",
         identity: "Mimi ni DICSS, D.light customer support assistant. I can help with products, troubleshooting, payments, orders na warranty. Unahitaji msaada gani?",
-        human_agent: "Sawa. I’ll connect you with a customer support agent. Tafadhali subiri tukupangie assistance.",
+        human_agent: "Sawa. Iâ€™ll connect you with a customer support agent. Tafadhali subiri tukupangie assistance.",
         general_help: "Niko hapa kukusaidia. What do you need help with?",
         unknown: "I am here kusaidia kuhusu product yako ya D.light. What do you need help with?",
         payment_assistance: "Naweza kusaidia with your payment enquiry. Unapata shida gani ya malipo?",
@@ -385,10 +385,10 @@ const getLocalizedResponse = (intent, context = {}) => {
 
 
 const LANGUAGE_SELECTION_REPLIES = {
-    en: "Certainly! I’ll continue assisting you in English.",
+    en: "Certainly! Iâ€™ll continue assisting you in English.",
     sw: "Sawa! Nitaendelea kukusaidia kwa Kiswahili.",
     sheng: "Sawa! Nitaendelea kukusaidia kwa Sheng.",
-    mixed: "Sawa! I’ll continue assisting you in English and Kiswahili."
+    mixed: "Sawa! Iâ€™ll continue assisting you in English and Kiswahili."
 };
 
 
@@ -1092,7 +1092,8 @@ IMPORTANT RESPONSE RULES:
         config: {
             systemInstruction: SYSTEM_INSTRUCTIONS,
             temperature: 0.2,
-            maxOutputTokens: 700
+            maxOutputTokens: 700,
+            httpOptions: { timeout: Number(process.env.GEMINI_REQUEST_TIMEOUT_MS || 12000) }
         }
     });
 

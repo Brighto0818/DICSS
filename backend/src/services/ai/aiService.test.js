@@ -232,9 +232,11 @@ test("mock mode can be selected explicitly without changing the default AI mode"
 test("Gemini mode does not invoke mock for controlled intents or missing knowledge", () => {
     const source = require("node:fs").readFileSync(path.resolve(__dirname, "aiService.js"), "utf8");
     const entry = source.slice(source.indexOf("const generateAIResponse = async"), source.indexOf("// 20. EXPORT FUNCTIONS"));
-    assert.match(entry, /if \(AI_MODE === "gemini"\)\s*\{[\s\S]*?return generateGeminiResponse\(message, context\)/);
+    assert.match(entry, /if \(AI_MODE === "gemini"\)\s*\{[\s\S]*?await generateGeminiResponse\(message, context\)/);
     assert.doesNotMatch(entry, /AI_MODE === "gemini"[\s\S]*?return generateMockResponse/);
     assert.doesNotMatch(entry, /falling back to MOCK|Gemini failed\. DICSS is falling back/i);
+    assert.match(entry, /Gemini response generated successfully/);
+    assert.match(require("node:fs").readFileSync(path.resolve(__dirname, "aiService.js"), "utf8"), /httpOptions: \{ timeout: Number\(process\.env\.GEMINI_REQUEST_TIMEOUT_MS \|\| 12000\) \}/);
 });
 
 test("acknowledgements receive a brief localized response", () => {
