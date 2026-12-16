@@ -1241,8 +1241,13 @@ const generateAIResponse = async (message, context = {}) => {
     }
 
     if (AI_MODE === "gemini") {
-        console.log("[DICSS AI] Selected engine: GEMINI; intent:", context.intent || "unknown");
-        return generateGeminiResponse(message, context);
+        console.log("[DICSS AI] Selected engine: GEMINI; intent:", context.intent);
+
+        const response = await generateGeminiResponse(message, context);
+
+        console.log("[DICSS AI] Gemini response generated successfully.");
+
+        return response;
     }
 
     if (AI_MODE === "live" || AI_MODE === "openai") {
