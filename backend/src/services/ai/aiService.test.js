@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { generateMockResponse, getGuideSteps, isUrgentSafetyIssue, hasCompletedDiagnostics, getLocalizedResponse } = require("./aiService");
-const { detectIntent } = require("../intentService");
+const { detectIntent, detectSocialIntent } = require("../intentService");
 const { detectLanguage, detectRequestedLanguage } = require("../languageService");
 
 const productContext = {
@@ -192,6 +192,32 @@ test("detects ordinary Kiswahili and Sheng messages more reliably", () => {
 test("mock general intents respond in selected language", () => {
     const reply = generateMockResponse("Hello DICSS", { intent: "greeting", language: "en", responseLanguage: "sw" });
     assert.match(reply, /Habari/);
+});
+
+test("social intents separate greetings, acknowledgements, and thanks from support intents", () => {
+    for (const phrase of ["Hello", "Habari", "Uko aje?", "How are you?"]) {
+        assert.equal(detectSocialIntent(phrase), "greeting", phrase);
+        assert.equal(detectIntent(phrase), "greeting", phrase);
+    }
+    for (const phrase of ["Okay", "sawa", "poa", "nimeelewa"]) {
+        assert.equal(detectSocialIntent(phrase), "acknowledgement", phrase);
+        assert.equal(detectIntent(phrase), "acknowledgement", phrase);
+    }
+    for (const phrase of ["Thanks", "asante", "shukran"]) {
+        assert.equal(detectSocialIntent(phrase), "thanks", phrase);
+        assert.equal(detectIntent(phrase), "thanks", phrase);
+    }
+    assert.equal(detectSocialIntent("I need payment help"), null);
+    assert.equal(detectIntent("I need payment help"), "payment_assistance");
+    assert.equal(detectIntent("i want to buy solar"), "sales_enquiry");
+    assert.equal(detectIntent("My D10 is not charging"), "technical_support");
+});
+
+test("acknowledgements receive a brief localized response", () => {
+    const english = generateMockResponse("Okay", { intent: "acknowledgement", responseLanguage: "en" });
+    const swahili = generateMockResponse("Sawa", { intent: "acknowledgement", responseLanguage: "sw" });
+    assert.match(english, /Understood/i);
+    assert.match(swahili, /nimeelewa/i);
 });
 
 test("common greeting, thanks, farewell, identity, and general-help intents are detected", () => {

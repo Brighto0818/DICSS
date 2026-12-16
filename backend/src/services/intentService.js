@@ -2,16 +2,45 @@
 const containsPhrase = (text, phrases) =>
     phrases.some(phrase => text.includes(phrase));
 
+const normalizeMessage = message => String(message || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[!?.;,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const detectSocialIntent = message => {
+    if (typeof message !== "string" || !message.trim()) return null;
+    const text = normalizeMessage(message);
+    const greetings = [
+        /^(hi|hello|hey|habari|jambo|niaje|sasa|mambo)( dicss)?$/,
+        /^(good morning|good afternoon|good evening)$/,
+        /^(how are you|how are you doing|how have you been)$/,
+        /^(uko aje|habari yako|habari za leo|mambo vipi)$/
+    ];
+    if (greetings.some(pattern => pattern.test(text))) return "greeting";
+
+    const acknowledgements = [
+        "okay", "ok", "okay dicss", "sawa", "sawa dicss", "poa", "poa sana",
+        "nimeelewa", "nimeelewa sawa", "i understand", "understood", "got it",
+        "alright", "all right", "noted", "cool"
+    ];
+    if (acknowledgements.includes(text)) return "acknowledgement";
+
+    const thanks = ["thanks", "thank you", "thank you dicss", "thanks dicss", "asante", "asante sana", "shukran"];
+    if (thanks.includes(text)) return "thanks";
+    return null;
+};
+
 const detectIntent = message => {
     if (typeof message !== "string" || !message.trim()) {
         return "unknown";
     }
 
-    const text = message
-        .toLowerCase()
-        .trim()
-        .replace(/[!?.;,]+/g, " ")
-        .replace(/\s+/g, " ");
+    const socialIntent = detectSocialIntent(message);
+    if (socialIntent) return socialIntent;
+
+    const text = normalizeMessage(message);
 
     // 1. Language selection
     const englishPhrases = [
@@ -289,34 +318,6 @@ const detectIntent = message => {
         return "product_information";
     }
 
-    // 9. Greetings
-    const greetingPatterns = [
-        /^(hi|hello|hey|habari|jambo|niaje|sasa|mambo)( dicss)?$/,
-        /^(good morning|good afternoon|good evening)$/,
-        /^(how are you|how are you doing|how have you been)$/,
-        /^(uko aje|habari yako|habari za leo|mambo vipi)$/
-    ];
-
-    if (greetingPatterns.some(pattern => pattern.test(text))) {
-        return "greeting";
-    }
-
-    // 10. Appreciation
-    const appreciationPhrases = [
-        "thanks",
-        "thank you",
-        "asante",
-        "asante sana",
-        "shukran"
-    ];
-
-    if (
-        appreciationPhrases.includes(text) ||
-        text === "thank you dicss"
-    ) {
-        return "thanks";
-    }
-
     // 11. Farewell
     const farewellPhrases = [
         "bye",
@@ -364,4 +365,4 @@ const detectIntent = message => {
     return "unknown";
 };
 
-module.exports = { detectIntent };
+module.exports = { detectIntent, detectSocialIntent };

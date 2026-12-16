@@ -304,6 +304,7 @@ const identifySpecification = (message, specifications) => {
 const LOCALIZED_MOCK_TEXT = {
     en: {
         greeting: "Hello! Welcome to D.light support. How can I help you today?",
+        acknowledgement: "Understood. Let me know if you need help with anything else.",
         language_selection: "Certainly! I’ll continue assisting you in English.",
         sales_enquiry: "D.light offers solar home systems, lanterns, TVs, and other solar products. Which type are you looking to buy?",
         thanks: "You are welcome. Feel free to reach out in future.",
@@ -319,6 +320,7 @@ const LOCALIZED_MOCK_TEXT = {
     },
     sw: {
         greeting: "Habari! Karibu kwa huduma ya wateja ya D.light. Nikusaidie vipi leo?",
+        acknowledgement: "Sawa, nimeelewa. Niambie ikiwa unahitaji msaada zaidi.",
         language_selection: "Sawa! Nitaendelea kukusaidia kwa Kiswahili.",
         sales_enquiry: "D.light huuza mifumo ya sola ya nyumbani, taa za sola, runinga na bidhaa nyingine za sola. Unatafuta aina gani?",
         thanks: "Karibu. Tafadhali jisikie huru kuwasiliana nasi tena siku zijazo.",
@@ -334,6 +336,7 @@ const LOCALIZED_MOCK_TEXT = {
     },
     sheng: {
         greeting: "Niaje! Karibu kwa D.light support. Nikusaidie aje leo?",
+        acknowledgement: "Poa, nimeelewa. Niambie kama unahitaji help ingine.",
         language_selection: "Sawa! Nitaendelea kukusaidia kwa Sheng.",
         sales_enquiry: "D.light iko na solar home systems, solar lanterns, TVs na bidhaa zingine za solar. Unatafuta gani?",
         thanks: "Karibu! Kuna kitu ingine nikusaidie nayo?",
@@ -349,6 +352,7 @@ const LOCALIZED_MOCK_TEXT = {
     },
     mixed: {
         greeting: "Habari! Karibu kwa D.light support. How can I help you today?",
+        acknowledgement: "Sawa, nimeelewa. Let me know if you need help with anything else.",
         language_selection: "Sawa! I’ll continue assisting you in English and Kiswahili.",
         sales_enquiry: "D.light ina solar home systems, lanterns, TVs na solar products zingine. Which type unatafuta?",
         thanks: "Karibu, you are welcome. Nikusaidie na kitu kingine?",
@@ -580,7 +584,7 @@ const generateMockResponse = (message, context = {}) => {
     }
     if (context.intent === "sales_enquiry") return getSalesEnquiryResponse(context);
     if (context.intent === "human_agent") return getLocalizedResponse("human_agent", context);
-    if (["greeting", "thanks", "farewell", "identity", "general_help"].includes(context.intent)) {
+    if (["greeting", "acknowledgement", "thanks", "farewell", "identity", "general_help"].includes(context.intent)) {
         return getLocalizedResponse(context.intent, context);
     }
 
