@@ -1,48 +1,161 @@
 
-const containsPhrase = (text, phrases) =>
-    phrases.some(phrase => text.includes(phrase));
+/**
+ * DICSS - D.light Intelligent Customer Support System
+ * Intent Detection Service
+ *
+ * Responsibilities:
+ * 1. Social conversations
+ * 2. Language selection
+ * 3. Human agent requests
+ * 4. Sales enquiries
+ * 5. Product information
+ * 6. Order tracking
+ * 7. Payment assistance
+ * 8. Warranty support
+ * 9. Technical support
+ * 10. General assistance
+ */
 
-const normalizeMessage = message => String(message || "")
-    .toLowerCase()
-    .trim()
-    .replace(/[!?.;,]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+// =====================================================
+// 1. TEXT NORMALISATION
+// =====================================================
+
+const normalizeText = message => {
+    if (typeof message !== "string") return "";
+
+    return message
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[!?,.;:]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+};
+
+// =====================================================
+// 2. PHRASE MATCHING
+// =====================================================
+
+const containsPhrase = (text, phrases) => {
+    return phrases.some(phrase => {
+        const normalizedPhrase = normalizeText(phrase);
+
+        return (
+            text === normalizedPhrase ||
+            text.includes(normalizedPhrase)
+        );
+    });
+};
+
+// =====================================================
+// 3. SOCIAL CONVERSATION DETECTION
+// =====================================================
 
 const detectSocialIntent = message => {
-    if (typeof message !== "string" || !message.trim()) return null;
-    const text = normalizeMessage(message);
+    const text = normalizeText(message);
+    if (!text) return null;
+
+    // Greetings
     const greetings = [
-        /^(hi|hello|hey|habari|jambo|niaje|sasa|mambo)( dicss)?$/,
-        /^(good morning|good afternoon|good evening)$/,
-        /^(how are you|how are you doing|how have you been)$/,
-        /^(uko aje|habari yako|habari za leo|mambo vipi)$/
+        "hi",
+        "hello",
+        "hello dicss",
+        "hey",
+        "habari",
+        "habari yako",
+        "habari za leo",
+        "habari za asubuhi",
+        "habari za jioni",
+        "jambo",
+        "niaje",
+        "sasa",
+        "mambo",
+        "mambo vipi",
+        "ukoje",
+        "uko aje",
+        "mko aje",
+        "vipi",
+        "good morning",
+        "good afternoon",
+        "good evening",
+        "how are you",
+        "how are you doing",
+        "how have you been"
     ];
-    if (greetings.some(pattern => pattern.test(text))) return "greeting";
 
+    // Acknowledgements
     const acknowledgements = [
-        "okay", "ok", "okay dicss", "sawa", "sawa dicss", "poa", "poa sana",
-        "nimeelewa", "nimeelewa sawa", "i understand", "understood", "got it",
-        "alright", "all right", "noted", "cool"
+        "okay",
+        "ok",
+        "alright",
+        "understood",
+        "i understand",
+        "got it",
+        "sawa",
+        "poa",
+        "nimeelewa",
+        "nimekupata",
+        "ni sawa",
+        "ndio",
+        "ndiyo",
+        "naam",
+        "yes",
+        "sure",
+        "fine",
+        "cool",
+        "as you say"
     ];
-    if (acknowledgements.includes(text)) return "acknowledgement";
 
-    const thanks = ["thanks", "thank you", "thank you dicss", "thanks dicss", "asante", "asante sana", "shukran"];
-    if (thanks.includes(text)) return "thanks";
+    // Appreciation
+    const appreciation = [
+        "thanks",
+        "thank you",
+        "thank you very much",
+        "thanks a lot",
+        "asante",
+        "asante sana",
+        "shukran",
+        "nashukuru"
+    ];
+
+    // Farewell
+    const farewells = [
+        "bye",
+        "goodbye",
+        "see you",
+        "see you later",
+        "kwa heri",
+        "tuonane",
+        "tutaonana",
+        "usiku mwema",
+        "lala salama"
+    ];
+
+    if (greetings.includes(text)) {
+        return "greeting";
+    }
+
+    if (acknowledgements.includes(text)) {
+        return "acknowledgement";
+    }
+
+    if (appreciation.includes(text)) {
+        return "thanks";
+    }
+
+    if (farewells.includes(text)) {
+        return "farewell";
+    }
+
     return null;
 };
 
-const detectIntent = message => {
-    if (typeof message !== "string" || !message.trim()) {
-        return "unknown";
-    }
+// =====================================================
+// 4. LANGUAGE SELECTION
+// =====================================================
 
-    const socialIntent = detectSocialIntent(message);
-    if (socialIntent) return socialIntent;
+const detectLanguageSelection = text => {
 
-    const text = normalizeMessage(message);
-
-    // 1. Language selection
     const englishPhrases = [
         "proceed in english",
         "continue in english",
@@ -75,8 +188,16 @@ const detectIntent = message => {
         return "language_selection";
     }
 
-    // 2. Human agent requests
-    const humanAgentPhrases = [
+    return null;
+};
+
+// =====================================================
+// 5. HUMAN AGENT DETECTION
+// =====================================================
+
+const detectHumanAgentIntent = text => {
+
+    const phrases = [
         "agent",
         "talk to an agent",
         "speak to an agent",
@@ -103,108 +224,28 @@ const detectIntent = message => {
         "agent please",
         "talk to customer care",
         "speak to customer care",
-        "live agent"
+        "live agent",
+        "nataka kuongea na mtu",
+        "nataka kuongea na agent",
+        "naomba kuongea na customer care",
+        "niunganishe na agent",
+        "nipe agent",
+        "naomba kupigiwa simu"
     ];
 
-    if (containsPhrase(text, humanAgentPhrases)) {
-        return "human_agent";
-    }
+    return containsPhrase(text, phrases)
+        ? "human_agent"
+        : null;
+};
 
-    // 3. Order tracking
-    const orderTrackingPhrases = [
-        "track my order",
-        "tracking my order",
-        "where is my order",
-        "order status",
-        "delivery status",
-        "my delivery",
-        "order yangu",
-        "order imefika wapi",
-        "order number",
-        "delivery date"
-    ];
+// =====================================================
+// 6. SALES ENQUIRY DETECTION
+// =====================================================
 
-    if (containsPhrase(text, orderTrackingPhrases)) {
-        return "order_tracking";
-    }
+const detectSalesIntent = text => {
 
-    // 4. Payment assistance
-    const paymentPhrases = [
-        "payment",
-        "paybill",
-        "pay bill",
-        "mpesa",
-        "m-pesa",
-        "installment",
-        "instalment",
-        "deposit",
-        "balance",
-        "loan payment",
-        "token",
-        "malipo",
-        "kulipa",
-        "nimelipa",
-        "nmelipa",
-        "nmelipia",
-        "payment failed"
-    ];
-
-    if (containsPhrase(text, paymentPhrases)) {
-        return "payment_assistance";
-    }
-
-    // 5. Warranty support
-    const warrantyPhrases = [
-        "warranty",
-        "guarantee",
-        "warranty claim",
-        "warranty period",
-        "repair under warranty",
-        "replacement under warranty"
-    ];
-
-    if (containsPhrase(text, warrantyPhrases)) {
-        return "warranty_support";
-    }
-
-    // 6. Technical support
-    const technicalKeywords = [
-        "not working",
-        "stopped working",
-        "not charging",
-        "won't charge",
-        "will not charge",
-        "cannot charge",
-        "can't charge",
-        "not switching on",
-        "not turning on",
-        "doesn't turn on",
-        "not lighting",
-        "light is off",
-        "battery problem",
-        "battery issue",
-        "fault",
-        "damaged",
-        "broken",
-        "repair",
-        "problem",
-        "issue",
-        "error",
-        "keeps switching off",
-        "keeps turning off",
-        "haiwaki",
-        "imeharibika",
-        "haifanyi",
-        "overheating"
-    ];
-
-    if (containsPhrase(text, technicalKeywords)) {
-        return "technical_support";
-    }
-
-    // 7. Sales enquiries and product catalogue
-    const salesEnquiryPhrases = [
-        // English
+    const phrases = [
+        // English sales enquiries
         "what products do you sell",
         "what products do you have",
         "what solar products do you have",
@@ -212,6 +253,7 @@ const detectIntent = message => {
         "products available",
         "product available",
         "dlight products",
+        "d light products",
         "d.light products",
         "i want to buy",
         "i want to purchase",
@@ -227,7 +269,6 @@ const detectIntent = message => {
         "show me available products",
         "list your products",
         "list of products",
-        "your product catalogue",
         "product catalogue",
         "product catalog",
         "solar product catalogue",
@@ -238,40 +279,52 @@ const detectIntent = message => {
         "what solar systems do you sell",
         "i need solar",
         "i want solar",
+        "i need a solar system",
+        "i want to buy a solar system",
 
-        // Swahili
+        // Swahili sales enquiries
         "mnauza solar",
         "mnauza",
-        "nataka kununua solar",
-        "nataka kununua",
-        "nataka solar",
-        "ninataka kununua solar",
-        "ningependa kununua solar",
-        "nahitaji solar",
-        "nataka kununua bidhaa",
+        "mna solar",
         "mna solar gani",
         "mko na solar gani",
         "mko na bidhaa gani",
         "mna bidhaa gani",
         "mna bidhaa",
+        "nataka kununua solar",
+        "nataka kununua",
+        "ninataka kununua solar",
+        "ningependa kununua solar",
+        "nahitaji solar",
+        "nataka solar",
+        "nataka kununua bidhaa",
         "bei ya solar",
         "bei ya panel",
         "bei ya bidhaa",
         "ningependa solar",
         "naomba solar",
-        "naeza ona solar",
         "naweza ona solar",
+        "naeza ona solar",
         "nataka kuona solar",
         "solar gani mnauza",
-        "solar mnauza gani"
+        "solar mnauza gani",
+        "nataka kununua taa ya solar",
+        "nataka kununua mfumo wa solar"
     ];
 
-    if (containsPhrase(text, salesEnquiryPhrases)) {
-        return "sales_enquiry";
-    }
+    return containsPhrase(text, phrases)
+        ? "sales_enquiry"
+        : null;
+};
 
-    // 8. Product information and specifications
-    const productInformationKeywords = [
+// =====================================================
+// 7. PRODUCT INFORMATION DETECTION
+// =====================================================
+
+const detectProductInformationIntent = text => {
+    if (/^(what|how) about\s+/.test(text)) return "product_information";
+
+    const phrases = [
         "does it support",
         "does it have",
         "can it support",
@@ -298,7 +351,6 @@ const detectIntent = message => {
         "phone charging",
         "mobile charging",
         "television",
-        " tv",
         "radio",
         "bluetooth",
         "mp3",
@@ -308,61 +360,303 @@ const detectIntent = message => {
         "available features",
         "price of",
         "cost of",
-        "how much is"
+        "how much is",
+        "bei ya",
+        "inafanya kazi aje",
+        "inaweza",
+        "ina masaa mangapi",
+        "ina chaji",
+        "betri yake",
+        "mwanga wake",
+        "inaweza chaji simu"
     ];
 
-    if (
-        containsPhrase(text, productInformationKeywords) ||
-        /^(what|how) about\s+/.test(text)
-    ) {
-        return "product_information";
-    }
+    return containsPhrase(text, phrases)
+        ? "product_information"
+        : null;
+};
 
-    // 11. Farewell
-    const farewellPhrases = [
-        "bye",
-        "goodbye",
-        "see you",
-        "kwa heri",
-        "tuonane",
-        "tutaonana"
+// =====================================================
+// 8. ORDER TRACKING
+// =====================================================
+
+const detectOrderIntent = text => {
+
+    const phrases = [
+        "track my order",
+        "tracking my order",
+        "where is my order",
+        "order status",
+        "delivery status",
+        "my delivery",
+        "order yangu",
+        "order imefika wapi",
+        "order number",
+        "delivery date",
+        "mzigo wangu uko wapi",
+        "bidhaa yangu imefika",
+        "delivery lini",
+        "order yangu iko wapi"
     ];
 
-    if (farewellPhrases.includes(text)) {
-        return "farewell";
-    }
+    return containsPhrase(text, phrases)
+        ? "order_tracking"
+        : null;
+};
 
-    // 12. Bot identity
-    const identityPhrases = [
+// =====================================================
+// 9. PAYMENT ASSISTANCE
+// =====================================================
+
+const detectPaymentIntent = text => {
+
+    const phrases = [
+        "payment",
+        "paybill",
+        "pay bill",
+        "mpesa",
+        "m-pesa",
+        "installment",
+        "instalment",
+        "deposit",
+        "balance",
+        "loan payment",
+        "token",
+        "malipo",
+        "kulipa",
+        "nimelipa",
+        "nmelipa",
+        "nmelipia",
+        "payment failed",
+        "pesa haijaingia",
+        "nimetuma pesa",
+        "malipo yangu",
+        "deni langu",
+        "namba ya kulipa"
+    ];
+
+    return containsPhrase(text, phrases)
+        ? "payment_assistance"
+        : null;
+};
+
+// =====================================================
+// 10. WARRANTY SUPPORT
+// =====================================================
+
+const detectWarrantyIntent = text => {
+
+    const phrases = [
+        "warranty",
+        "guarantee",
+        "warranty claim",
+        "warranty period",
+        "repair under warranty",
+        "replacement under warranty",
+        "dhamana",
+        "bidhaa iko kwa warranty",
+        "bidhaa yangu bado iko kwa warranty"
+    ];
+
+    return containsPhrase(text, phrases)
+        ? "warranty_support"
+        : null;
+};
+
+// =====================================================
+// 11. TECHNICAL SUPPORT
+// =====================================================
+
+const detectTechnicalIntent = text => {
+
+    const phrases = [
+        "not working",
+        "stopped working",
+        "not charging",
+        "won't charge",
+        "will not charge",
+        "cannot charge",
+        "can't charge",
+        "not switching on",
+        "not turning on",
+        "doesn't turn on",
+        "not lighting",
+        "light is off",
+        "battery problem",
+        "battery issue",
+        "fault",
+        "damaged",
+        "broken",
+        "repair",
+        "problem",
+        "issue",
+        "error",
+        "keeps switching off",
+        "keeps turning off",
+        "haiwaki",
+        "imeharibika",
+        "haifanyi",
+        "haichaji",
+        "haingii chaji",
+        "taa haiwaki",
+        "betri imeharibika",
+        "inazima yenyewe",
+        "inapata joto",
+        "overheating"
+    ];
+
+    return containsPhrase(text, phrases)
+        ? "technical_support"
+        : null;
+};
+
+// =====================================================
+// 12. BOT IDENTITY
+// =====================================================
+
+const detectIdentityIntent = text => {
+
+    const phrases = [
         "who are you",
         "what is dicss",
         "what can you do",
-        "how can you help"
+        "how can you help",
+        "wewe ni nani",
+        "unaitwa nani",
+        "unaweza nisaidia aje"
     ];
 
-    if (containsPhrase(text, identityPhrases)) {
-        return "identity";
-    }
+    return containsPhrase(text, phrases)
+        ? "identity"
+        : null;
+};
 
-    // 13. General assistance
-    const generalHelpPhrases = [
+// =====================================================
+// 13. GENERAL ASSISTANCE
+// =====================================================
+
+const detectGeneralHelpIntent = text => {
+
+    const phrases = [
         "need help",
         "need assistance",
         "help with",
         "assist me",
         "can you help",
-        "kuuliza",
+        "uliza",
         "question",
         "enquiry about",
         "inquiry about",
-        "help me"
+        "help me",
+        "naomba msaada",
+        "nahitaji msaada",
+        "nisaidie",
+        "naomba kuuliza"
     ];
 
-    if (containsPhrase(text, generalHelpPhrases)) {
-        return "general_help";
+    return containsPhrase(text, phrases)
+        ? "general_help"
+        : null;
+};
+
+// =====================================================
+// 14. MAIN INTENT DETECTOR
+// =====================================================
+
+const detectIntent = message => {
+
+    const text = normalizeText(message);
+
+    if (!text) {
+        return "unknown";
+    }
+
+    // Social conversation
+    const socialIntent = detectSocialIntent(text);
+
+    if (socialIntent) {
+        return socialIntent;
+    }
+
+    // Language selection
+    const languageIntent = detectLanguageSelection(text);
+
+    if (languageIntent) {
+        return languageIntent;
+    }
+
+    // Human agent requests
+    const agentIntent = detectHumanAgentIntent(text);
+
+    if (agentIntent) {
+        return agentIntent;
+    }
+
+    // Payment
+    const paymentIntent = detectPaymentIntent(text);
+
+    if (paymentIntent) {
+        return paymentIntent;
+    }
+
+    // Warranty
+    const warrantyIntent = detectWarrantyIntent(text);
+
+    if (warrantyIntent) {
+        return warrantyIntent;
+    }
+
+    // Technical support
+    const technicalIntent = detectTechnicalIntent(text);
+
+    if (technicalIntent) {
+        return technicalIntent;
+    }
+
+    // Order tracking
+    const orderIntent = detectOrderIntent(text);
+
+    if (orderIntent) {
+        return orderIntent;
+    }
+
+    // Sales enquiries
+    const salesIntent = detectSalesIntent(text);
+
+    if (salesIntent) {
+        return salesIntent;
+    }
+
+    // Product information
+    const productIntent = detectProductInformationIntent(text);
+
+    if (productIntent) {
+        return productIntent;
+    }
+
+    // Bot identity
+    const identityIntent = detectIdentityIntent(text);
+
+    if (identityIntent) {
+        return identityIntent;
+    }
+
+    // General assistance
+    const helpIntent = detectGeneralHelpIntent(text);
+
+    if (helpIntent) {
+        return helpIntent;
     }
 
     return "unknown";
 };
 
-module.exports = { detectIntent, detectSocialIntent };
+// =====================================================
+// 15. EXPORTS
+// =====================================================
+
+module.exports = {
+    detectIntent,
+    detectSocialIntent,
+    normalizeText
+};

@@ -12,6 +12,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@google/genai": "^3.10.0",
     "@neon/config": "^1.14.18",
     "@neon/env": "^2.1.21",
     "bcryptjs": "^3.0.3",

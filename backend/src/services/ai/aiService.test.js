@@ -39,6 +39,7 @@ test("a bare approved model name returns its saved product description", () => {
 });
 
 test("what-about follow-ups return only the selected model's approved details", () => {
+    assert.equal(detectSocialIntent("  Hello DICSS!  "), "greeting");
     assert.equal(detectIntent("what about D10 Neo"), "product_information");
     const reply = generateMockResponse("what about D10 Neo", {
         intent: "product_information",
@@ -216,6 +217,10 @@ test("social intents separate greetings, acknowledgements, and thanks from suppo
 test("the main AI entry point routes social intents through localized responses", async () => {
     const acknowledgement = await generateAIResponse("Sawa", { intent: "acknowledgement", responseLanguage: "sw" });
     const greeting = await generateAIResponse("Hello", { intent: "greeting", responseLanguage: "en" });
+    const detectedSocialReply = await generateAIResponse("sawa", { intent: detectIntent("sawa"), responseLanguage: "sw" });
+    const farewell = await generateAIResponse("bye", { intent: detectIntent("bye"), responseLanguage: "en" });
+    assert.match(detectedSocialReply, /nimeelewa/i);
+    assert.match(farewell, /Goodbye/i);
     assert.match(acknowledgement, /nimeelewa/i);
     assert.match(greeting, /Welcome to D.light support/i);
 });
