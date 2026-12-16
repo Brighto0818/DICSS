@@ -10,7 +10,7 @@ const detectIntent = message => {
     const text = message
         .toLowerCase()
         .trim()
-        .replace(/[!?.]+$/g, "")
+        .replace(/[!?.;,]+/g, " ")
         .replace(/\s+/g, " ");
 
     // 1. Language selection
@@ -31,18 +31,18 @@ const detectIntent = message => {
         "continue in swahili",
         "speak swahili",
         "use swahili",
-        "Ongea kiswahili",
+        "ongea kiswahili",
+        "ongea kwa kiswahili",
         "reply in swahili",
         "respond in swahili",
         "change to swahili",
         "switch to swahili"
     ];
 
-    if (containsPhrase(text, englishPhrases)) {
-        return "language_selection";
-    }
-
-    if (containsPhrase(text, swahiliPhrases)) {
+    if (
+        containsPhrase(text, englishPhrases) ||
+        containsPhrase(text, swahiliPhrases)
+    ) {
         return "language_selection";
     }
 
@@ -52,8 +52,6 @@ const detectIntent = message => {
         "talk to an agent",
         "speak to an agent",
         "forward me to an agent",
-        "forward me to an agent please",
-        "forward me to an agent now",
         "forward me to customer service",
         "connect me with an agent",
         "connect me with customer service",
@@ -76,7 +74,6 @@ const detectIntent = message => {
         "agent please",
         "talk to customer care",
         "speak to customer care",
-        "Please call me",
         "live agent"
     ];
 
@@ -94,8 +91,6 @@ const detectIntent = message => {
         "my delivery",
         "order yangu",
         "order imefika wapi",
-        "siku gani",
-        "lini",
         "order number",
         "delivery date"
     ];
@@ -178,20 +173,17 @@ const detectIntent = message => {
         return "technical_support";
     }
 
-    // 7. Product catalogue enquiries
-    const productCataloguePhrases = [
+    // 7. Sales enquiries and product catalogue
+    const salesEnquiryPhrases = [
+        // English
         "what products do you sell",
         "what products do you have",
         "what solar products do you have",
         "what can i buy",
-        "procucts available",
+        "products available",
+        "product available",
         "dlight products",
-        "Nataka kununua solar",
-        "Nataka kununua",
-        "naeza ona solar products",
-        "mko na solar gani",
-        "mko na bidhaa gani",
-        "Mnauza",
+        "d.light products",
         "i want to buy",
         "i want to purchase",
         "looking to buy solar",
@@ -211,14 +203,41 @@ const detectIntent = message => {
         "product catalog",
         "solar product catalogue",
         "solar products",
-        "d.light products",
         "products you sell",
         "available solar products",
         "what solar systems do you have",
-        "what solar systems do you sell"
+        "what solar systems do you sell",
+        "i need solar",
+        "i want solar",
+
+        // Swahili
+        "mnauza solar",
+        "mnauza",
+        "nataka kununua solar",
+        "nataka kununua",
+        "nataka solar",
+        "ninataka kununua solar",
+        "ningependa kununua solar",
+        "nahitaji solar",
+        "nataka kununua bidhaa",
+        "mna solar gani",
+        "mko na solar gani",
+        "mko na bidhaa gani",
+        "mna bidhaa gani",
+        "mna bidhaa",
+        "bei ya solar",
+        "bei ya panel",
+        "bei ya bidhaa",
+        "ningependa solar",
+        "naomba solar",
+        "naeza ona solar",
+        "naweza ona solar",
+        "nataka kuona solar",
+        "solar gani mnauza",
+        "solar mnauza gani"
     ];
 
-    if (containsPhrase(text, productCataloguePhrases)) {
+    if (containsPhrase(text, salesEnquiryPhrases)) {
         return "sales_enquiry";
     }
 
@@ -263,22 +282,52 @@ const detectIntent = message => {
         "how much is"
     ];
 
-    if (containsPhrase(text, productInformationKeywords) || /^(what|how) about\s+/.test(text)) {
+    if (
+        containsPhrase(text, productInformationKeywords) ||
+        /^(what|how) about\s+/.test(text)
+    ) {
         return "product_information";
     }
 
     // 9. Greetings
-    if (/^(hi|hello|hey|habari|jambo|niaje|sasa|good morning|good afternoon|good evening)( dicss)?$/.test(text)) {
+    const greetingPatterns = [
+        /^(hi|hello|hey|habari|jambo|niaje|sasa|mambo)( dicss)?$/,
+        /^(good morning|good afternoon|good evening)$/,
+        /^(how are you|how are you doing|how have you been)$/,
+        /^(uko aje|habari yako|habari za leo|mambo vipi)$/
+    ];
+
+    if (greetingPatterns.some(pattern => pattern.test(text))) {
         return "greeting";
     }
 
     // 10. Appreciation
-    if (/^(thanks|thank you|asante|asante sana|shukran)( dicss)?$/.test(text)) {
+    const appreciationPhrases = [
+        "thanks",
+        "thank you",
+        "asante",
+        "asante sana",
+        "shukran"
+    ];
+
+    if (
+        appreciationPhrases.includes(text) ||
+        text === "thank you dicss"
+    ) {
         return "thanks";
     }
 
     // 11. Farewell
-    if (/^(bye|goodbye|see you|kwa heri|tuonane|tutaonana)$/.test(text)) {
+    const farewellPhrases = [
+        "bye",
+        "goodbye",
+        "see you",
+        "kwa heri",
+        "tuonane",
+        "tutaonana"
+    ];
+
+    if (farewellPhrases.includes(text)) {
         return "farewell";
     }
 
