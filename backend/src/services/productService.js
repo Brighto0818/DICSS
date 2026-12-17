@@ -5,71 +5,120 @@ const {
     getProductByModel
 } = require("./catalogueService");
 
-// Identify a product from a customer's message
+// Words that should never independently trigger product identification.
+const NON_PRODUCT_MESSAGES = new Set([
+    "hello",
+    "hi",
+    "hey",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "how are you",
+    "how are you doing",
+    "thank you",
+    "thanks",
+    "thank you so much",
+    "okay",
+    "ok",
+    "alright",
+    "bye",
+    "goodbye",
+    "see you",
+    "help",
+    "help me",
+    "yes",
+    "no",
+    "sure",
+    "fine"
+]);
+
+const escapeRegex = (value) =>
+    value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const matchesPhrase = (text, phrase) => {
+    if (!phrase || typeof phrase !== "string") {
+        return false;
+    }
+
+    const escaped = escapeRegex(phrase.trim());
+
+    if (!escaped) {
+        return false;
+    }
+
+    const pattern = new RegExp(
+        `(^|\\W)${escaped}(?=$|\\W)`,
+        "i"
+    );
+
+    return pattern.test(text);
+};
+
+// Identify a product only when explicitly mentioned.
 const identifyProduct = async (message) => {
     try {
-        // 1. Validate the customer message
         if (!message || typeof message !== "string") {
             return "unknown";
         }
 
-        const text = message.toLowerCase().trim();
+        const text = message
+            .toLowerCase()
+            .trim()
+            .replace(/\s+/g, " ");
 
-        // 2. Retrieve approved products from PostgreSQL
+        if (!text || NON_PRODUCT_MESSAGES.has(text)) {
+            return "unknown";
+        }
+
+        // Retrieve approved products.
         const products = await getProducts();
-        // Prefer longer model names so D10 Neo is matched before D10.
-        products.sort((left, right) => (right.model_number || "").length - (left.model_number || "").length);
 
-        // 3. Check for an approved product model number
-        for (const product of products) {
+        if (!Array.isArray(products)) {
+            throw new Error("Unable to retrieve approved products.");
+        }
 
+        // Prefer longer model numbers (e.g. D10 NEO before D10).
+        const sortedProducts = [...products].sort(
+            (a, b) =>
+                (b.model_number || "").length -
+                (a.model_number || "").length
+        );
+
+        // 1. Match complete approved model numbers.
+        for (const product of sortedProducts) {
             if (!product.model_number) {
                 continue;
             }
 
-            const modelNumber = product.model_number.toLowerCase();
-
-            // Escape special characters in model numbers
-            const escapedModel = modelNumber.replace(
-                /[.*+?^${}()|[\]\\]/g,
-                "\\$&"
-            );
-
-            // Match the complete model number
-            const modelPattern = new RegExp(
-                `(^|\\W)${escapedModel}(?=$|\\W)`,
-                "i"
-            );
-
-            if (modelPattern.test(text)) {
-                return await getProductByModel(
+            if (matchesPhrase(text, product.model_number)) {
+                const identifiedProduct = await getProductByModel(
                     product.model_number
                 );
+
+                return identifiedProduct || "unknown";
             }
         }
 
-        // 4. Retrieve approved product and category aliases
+        // 2. Match approved aliases.
         const aliases = await getApprovedAliases();
 
-        // 5. Search for an alias inside the customer message
-        for (const alias of aliases) {
+        if (!Array.isArray(aliases)) {
+            throw new Error("Unable to retrieve approved product aliases.");
+        }
 
-            const aliasName = alias.alias_name.toLowerCase();
+        // Prefer longer aliases to avoid partial matches.
+        const sortedAliases = [...aliases].sort(
+            (a, b) =>
+                (b.alias_name || "").length -
+                (a.alias_name || "").length
+        );
 
-            // Escape special characters in aliases
-            const escapedAlias = aliasName.replace(
-                /[.*+?^${}()|[\]\\]/g,
-                "\\$&"
-            );
+        for (const alias of sortedAliases) {
+            if (!alias.alias_name) {
+                continue;
+            }
 
-            // Match complete words or phrases
-            const aliasPattern = new RegExp(
-                `(^|\\W)${escapedAlias}(?=$|\\W)`,
-                "i"
-            );
-
-            if (aliasPattern.test(text)) {
-
+            if (matchesPhrase(text, alias.alias_name)) {
                 return {
                     type: alias.product_id ? "product" : "category",
                     productId: alias.product_id,
@@ -82,12 +131,11 @@ const identifyProduct = async (message) => {
             }
         }
 
-        // 6. No approved product or alias was identified
         return "unknown";
 
     } catch (error) {
         console.error(
-            "Product Identification Error:",
+            "[DICSS Product Service] Identification error:",
             error.message
         );
 
@@ -95,7 +143,6 @@ const identifyProduct = async (message) => {
     }
 };
 
-// Export the identification function
 module.exports = {
     identifyProduct
 };
