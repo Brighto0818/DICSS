@@ -26,12 +26,9 @@ const parsedTimeout = Number(
     process.env.GEMINI_REQUEST_TIMEOUT_MS || 6000
 );
 
-const GEMINI_TIMEOUT = Math.min(
-    6500,
-    Math.max(
-        1000,
-        Number.isFinite(parsedTimeout) ? parsedTimeout : 6000
-    )
+const GEMINI_TIMEOUT_MS = Math.max(
+    10000,
+    Number(process.env.GEMINI_TIMEOUT_MS) || 15000
 );
 
 const GEMINI_MAX_ATTEMPTS = 3;
