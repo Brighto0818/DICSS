@@ -779,7 +779,7 @@ Return the complete structured response.
                         maxOutputTokens: 900,
 
                         httpOptions: {
-                            timeout: GEMINI_TIMEOUT
+                            timeout: GEMINI_TIMEOUT_MS
                         }
                     }
                 })
