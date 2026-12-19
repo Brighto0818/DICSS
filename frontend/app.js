@@ -87,6 +87,7 @@ function enterWorkspace(user) {
     getElement("welcome-heading").textContent = `Welcome, ${user.display_name || user.username}`;
     getElement("welcome-copy").textContent = isAdmin ? "Manage customer support, products, and agent accounts." : "View conversations and tickets assigned to your support team.";
     document.querySelectorAll(".admin-only").forEach(element => { element.hidden = !isAdmin; });
+    document.querySelectorAll(".agent-only").forEach(element => { element.hidden = isAdmin; });
     navigateTo("dashboard");
     initializeDashboard();
 }
@@ -312,7 +313,8 @@ async function loadConversations() {
 
 function renderEscalationRows() {
     const filteredEscalations = escalations.filter(item => matchesReadFilter(item, escalationReadFilter));
-    getElement("escalation-table").innerHTML = filteredEscalations.length ? filteredEscalations.map(item=>`<tr class="${item.is_new ? "new-work-row" : ""}"><td class="escalation-action-cell"><button class="primary-button escalation-conversation-button" type="button" data-conversation-id="${escapeHTML(item.conversation_id)}">View &amp; Reply</button></td><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td><td>${newWorkBadge(item.is_new)}</td><td><span class="read-state ${item.is_read ? "read" : "unread"}">${item.is_read ? "Read" : "Unread"}</span></td></tr>`).join("") : '<tr><td colspan="10">No escalations found.</td></tr>';
+    const isAdmin = currentUser?.role === "admin";
+    getElement("escalation-table").innerHTML = filteredEscalations.length ? filteredEscalations.map(item=>`<tr class="${item.is_new ? "new-work-row" : ""}"><td class="escalation-action-cell"><button class="primary-button escalation-conversation-button" type="button" data-conversation-id="${escapeHTML(item.conversation_id)}">View &amp; Reply</button></td><td>#${escapeHTML(item.escalation_id||item.id||"N/A")}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason||"Not specified")}</td><td>${escapeHTML(item.priority||"Normal")}</td><td>${escapeHTML(item.assigned_agent||"Unassigned")}</td><td>${escapeHTML(statusLabel(item.case_status||item.status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td><td>${newWorkBadge(item.is_new)}</td><td><span class="read-state ${item.is_read ? "read" : "unread"}">${item.is_read ? "Read" : "Unread"}</span></td>${isAdmin ? `<td><button class="secondary-button assign-escalation-button" type="button" data-escalation-id="${escapeHTML(item.escalation_id)}" data-assigned-agent="${escapeHTML(item.assigned_agent||"")}">Assign</button></td>` : ""}</tr>`).join("") : `<tr><td colspan="${isAdmin ? 11 : 10}">No escalations found.</td></tr>`;
 }
 
 async function loadEscalations() {
@@ -452,6 +454,97 @@ async function saveProduct(event) {
     } catch (error) { showFeedback("product-feedback", error.message, "error"); }
 }
 
+async function loadAssignments() {
+    const data = await fetchAPI("/assignments");
+    assignments = data.assignments || [];
+    const badge = getElement("assignments-nav-count");
+    badge.textContent = assignments.length;
+    badge.hidden = assignments.length === 0;
+    renderAssignmentsTable("assignments-table", assignments, false);
+}
+
+async function loadAdminAssignments() {
+    const data = await fetchAdmin("/assignments/all");
+    renderAssignmentsTable("admin-assignments-table", data.assignments || [], true);
+}
+
+function closeAssignmentModal() {
+    getElement("assign-agent-modal").hidden = true;
+    escalationToAssignId = null;
+}
+
+function showAssignmentResult(success, message) {
+    getElement("assignment-result-title").textContent = success ? "Assignment successful" : "Assignment failed";
+    getElement("assignment-result-icon").textContent = success ? "\u2713" : "\u2717";
+    getElement("assignment-result-message").textContent = message;
+    getElement("assignment-result-modal").dataset.result = success ? "success" : "error";
+    getElement("assignment-result-modal").hidden = false;
+    getElement("close-assignment-result-button").focus();
+}
+
+function closeAssignmentResult() {
+    getElement("assignment-result-modal").hidden = true;
+}
+
+function renderAssignmentsTable(tableId, rows, includeAgent) {
+    const body = getElement(tableId);
+    const columnCount = includeAgent ? 8 : 7;
+    body.innerHTML = rows.length ? rows.map(item => `<tr><td><button class="secondary-button open-conversation-button" type="button" data-conversation-id="${escapeHTML(item.conversation_id)}">View &amp; Reply</button></td><td>#${escapeHTML(item.escalation_id)}</td><td>${escapeHTML(customerName(item))}</td><td>${escapeHTML(item.escalation_reason || "Not specified")}</td><td>${escapeHTML(item.priority || "Normal")}</td>${includeAgent ? `<td>${escapeHTML(item.assigned_agent || "Unassigned")}</td>` : ""}<td>${escapeHTML(statusLabel(item.case_status))}</td><td>${escapeHTML(formatDate(item.created_at))}</td></tr>`).join("") : `<tr><td colspan="${columnCount}">${includeAgent ? "No escalation assignments found." : "No tickets are assigned to you."}</td></tr>`;
+}
+
+let escalationToAssignId = null;
+
+async function assignEscalationToAgent(button) {
+    try {
+        const result = await fetchAuth("/agents");
+        const agents = (result.agents || []).filter(agent => agent.is_active);
+        if (!agents.length) {
+            showAssignmentResult(false, "There are no active agents to assign.");
+            return;
+        }
+
+        escalationToAssignId = button.dataset.escalationId;
+        const select = getElement("assign-agent-select");
+        select.innerHTML = '<option value="">Choose an active agent</option>' + agents.map(agent =>
+            `<option value="${escapeHTML(agent.id)}">${escapeHTML(agent.username)} · ${escapeHTML(agent.first_name)} ${escapeHTML(agent.last_name)}</option>`
+        ).join("");
+        const assigned = agents.find(agent => agent.username === button.dataset.assignedAgent);
+        if (assigned) select.value = String(assigned.id);
+        getElement("assign-agent-ticket-label").textContent = `Escalation #${escalationToAssignId}`;
+        getElement("assign-agent-modal").hidden = false;
+        select.focus();
+    } catch (error) {
+        showAssignmentResult(false, error.message);
+    }
+}
+
+async function confirmEscalationAssignment() {
+    const agentId = Number(getElement("assign-agent-select").value);
+    if (!escalationToAssignId || !Number.isInteger(agentId) || agentId < 1) {
+        closeAssignmentModal();
+        showAssignmentResult(false, "Select an active agent before assigning this ticket.");
+        return;
+    }
+    const button = getElement("confirm-assignment-button");
+    button.disabled = true;
+    try {
+        const result = await fetchAPI(`/escalations/${encodeURIComponent(escalationToAssignId)}/assign`, {
+            method: "POST",
+            body: JSON.stringify({ agent_id: agentId })
+        });
+        closeAssignmentModal();
+        showAssignmentResult(true, result.message || "The ticket was assigned.");
+        Promise.allSettled([loadEscalations(), loadAdminAssignments()]).then(results => {
+            results.filter(item => item.status === "rejected").forEach(item => console.error("Assignment saved, but a list refresh failed:", item.reason));
+        });
+    } catch (error) {
+        closeAssignmentModal();
+        showAssignmentResult(false, error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function loadAgents() {
     const data = await fetchAuth("/agents");
     getElement("agent-table").innerHTML = data.agents.length ? data.agents.map(agent=>`<tr><td>${escapeHTML(agent.first_name)}</td><td>${escapeHTML(agent.last_name)}</td><td>${escapeHTML(agent.email||"N/A")}</td><td>${escapeHTML(agent.username)}</td><td>${agent.is_active ? "Active" : "Disabled"}</td><td>${escapeHTML(statusLabel(agent.availability_status || "offline"))}</td><td>${escapeHTML(formatDate(agent.last_login_at))}</td><td>${escapeHTML(formatDate(agent.created_at))}</td><td><button class="secondary-button agent-status-toggle" type="button" data-agent-id="${escapeHTML(agent.id)}" data-active="${agent.is_active}">${agent.is_active ? "Disable" : "Enable"}</button></td></tr>`).join("") : '<tr><td colspan="9">No agents have been created.</td></tr>';
@@ -584,7 +677,8 @@ async function createAgent(event) {
     finally { submit.disabled = false; }
 }
 
-const pageTitles = { dashboard: "Dashboard", conversations: "Conversations", tickets: "All Tickets", escalations: "Escalations", customers: "Customers", products: "Products", agents: "Agent Management", reports: "Reports", logs: "Logs", settings: "Settings" };
+const pageTitles = { dashboard: "Dashboard", conversations: "Conversations", tickets: "All Tickets", escalations: "Escalations", assignments: "My Assignments", "admin-assignments": "Escalation Assignments", customers: "Customers", products: "Products", agents: "Agent Management", reports: "Reports", logs: "Logs", settings: "Settings" };
+let assignments = [];
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
 function navigateTo(pageId) {
@@ -599,6 +693,8 @@ function navigateTo(pageId) {
     requestAnimationFrame(resetPageScroll);
     getElement("page-title").textContent = pageTitles[pageId] || "Dashboard";
     getElement("page-name").textContent = pageTitles[pageId] || "Dashboard";
+    if (pageId === "assignments" && currentUser?.role === "agent") loadAssignments();
+    if (pageId === "admin-assignments" && currentUser?.role === "admin") loadAdminAssignments();
     if (pageId === "logs" && currentUser?.role === "admin") loadAdminLogs();
     if (pageId === "reports" && currentUser?.role === "admin") loadTicketReportSummary();
 }
@@ -628,7 +724,8 @@ async function initializeDashboard() {
         ["conversations", loadConversations],
         ["escalations", loadEscalations]
     ];
-    if(currentUser.role==="agent") tasks.push(["newWorkCounts",loadNewWorkCounts]);
+    if(currentUser.role==="agent") tasks.push(["newWorkCounts",loadNewWorkCounts],["assignments",loadAssignments]);
+    if(currentUser.role==="admin") tasks.push(["adminAssignments",loadAdminAssignments]);
     if(currentUser.role==="admin") tasks.push(["customers",loadCustomers],["products",async()=>{await loadProductCategories();await loadProducts();}],["agents",loadAgents],["logs",loadAdminLogs],["ticketReport",loadTicketReportSummary]);
     const results=await Promise.allSettled(tasks.map(async([name,task])=>{try{await task();}catch(error){console.error(`Failed to load ${name}:`,error);}}));
     if(results.some(result=>result.status==="rejected")) console.warn("Some workspace sections could not load.");
@@ -657,10 +754,26 @@ document.addEventListener("DOMContentLoaded", () => {
     getElement("show-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=false;getElement("agent-form").elements.namedItem("username").focus();});
     getElement("cancel-agent-form-button").addEventListener("click",()=>{getElement("agent-form-panel").hidden=true;getElement("agent-form").reset();});
     getElement("agent-form").addEventListener("submit",createAgent);
+    getElement("confirm-assignment-button").addEventListener("click", confirmEscalationAssignment);
+    getElement("cancel-assignment-button").addEventListener("click", closeAssignmentModal);
+    getElement("close-assignment-result-button").addEventListener("click", closeAssignmentResult);
+    getElement("assignment-result-modal").addEventListener("click", event => {
+        if (event.target === getElement("assignment-result-modal")) closeAssignmentResult();
+    });
+    getElement("assign-agent-modal").addEventListener("click", event => {
+        if (event.target === getElement("assign-agent-modal")) closeAssignmentModal();
+    });
     getElement("escalation-table").addEventListener("click", event => {
+        const assignButton = event.target.closest(".assign-escalation-button");
+        if (assignButton) {
+            assignEscalationToAgent(assignButton);
+            return;
+        }
         const button = event.target.closest(".escalation-conversation-button");
         if (button?.dataset.conversationId) openConversationThread(button.dataset.conversationId);
     });
+    getElement("refresh-assignments-button").addEventListener("click", loadAssignments);
+    getElement("refresh-admin-assignments-button").addEventListener("click", loadAdminAssignments);
     ["conversation-table", "ticket-table", "all-ticket-table"].forEach(tableId => {
         getElement(tableId).addEventListener("click", event => {
             const markReadButton = event.target.closest(".mark-read-button");
@@ -695,6 +808,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     document.addEventListener("keydown", event => {
         if (event.key === "Escape" && !getElement("conversation-thread-panel").hidden) closeConversationModal();
+        if (event.key === "Escape" && !getElement("assignment-result-modal").hidden) closeAssignmentResult();
+        else if (event.key === "Escape" && !getElement("assign-agent-modal").hidden) closeAssignmentModal();
     });
     getElement("agent-reply-form").addEventListener("submit", sendAgentReply);
     getElement("agent-table").addEventListener("click", event => {

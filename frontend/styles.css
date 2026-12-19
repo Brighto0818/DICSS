@@ -781,6 +781,37 @@ body.conversation-modal-open { overflow: hidden; }
     white-space: nowrap;
 }
 
+.assignment-modal[hidden] { display: none !important; }
+.assignment-modal:not([hidden]) {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(17, 24, 39, .52);
+}
+.assignment-dialog {
+    width: min(100%, 440px);
+    padding: 22px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 20px 60px rgba(17, 24, 39, .25);
+}
+.assignment-dialog .panel-header { margin-bottom: 18px; }
+.assignment-dialog label { display: block; margin: 0 0 7px; font-size: 12px; font-weight: 700; }
+.assignment-dialog select { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.assignment-dialog .product-form-actions { justify-content: flex-end; margin-top: 16px; }
+.assignment-result-modal { z-index: 1200; }
+.assignment-result-dialog { width: min(100%, 380px); text-align: center; }
+.assignment-result-dialog h3 { margin: 8px 0; font-size: 20px; }
+.assignment-result-dialog p { margin: 0 0 20px; color: var(--muted); }
+.assignment-result-dialog .primary-button { min-width: 100px; }
+.assignment-result-icon { display: grid; width: 48px; height: 48px; margin: 0 auto 12px; place-items: center; border-radius: 50%; color: #16844E; background: #EAF8F0; font-size: 26px; font-weight: 700; }
+.assignment-result-modal[data-result="error"] .assignment-result-icon { color: #B42332; background: #FDE8E8; }
+.assignment-result-modal[data-result="error"] .assignment-result-dialog h3 { color: #B42332; }
+
 /* Fixed sidebar with an independently scrolling main content area */
 #workspace-view {
     display: flex;
@@ -815,9 +846,32 @@ body.conversation-modal-open { overflow: hidden; }
     overscroll-behavior-y: contain;
     overflow-anchor: none;
 }
+#escalations .table-wrapper {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    max-height: min(62vh, 620px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+#escalations .table-wrapper thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+}
+#escalations .table-wrapper thead th.escalation-action-header {
+    left: 0;
+    z-index: 6;
+}
 @media (max-width: 700px) {
     #workspace-sidebar {
         width: 65px;
         flex-basis: 65px;
     }
+}
+/* Enforce role-only navigation and pages in both states. */
+.agent-only[hidden],
+.admin-only[hidden] {
+    display: none !important;
 }

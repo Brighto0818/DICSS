@@ -186,6 +186,87 @@ const getEscalations = async (req, res) => {
     }
 };
 
+const getAssignedTickets = async (req, res) => {
+    try {
+        if (!['admin', 'agent'].includes(req.user?.role)) {
+            return res.status(403).json({ success: false, message: "Administrator or agent access is required." });
+        }
+        const isAdmin = req.user.role === "admin";
+        const result = await pool.query(`
+            SELECT e.id AS escalation_id, e.conversation_id, c.customer_id,
+                   cu.customer_name, cu.whatsapp_number, e.escalation_reason,
+                   e.priority, e.case_status, e.created_at, e.resolved_at,
+                   e.assigned_agent, c.conversation_status, c.channel, c.started_at
+            FROM escalation_cases e
+            JOIN conversations c ON c.id = e.conversation_id
+            JOIN customers cu ON cu.id = c.customer_id
+            WHERE $1::boolean OR LOWER(e.assigned_agent) = LOWER($2)
+            ORDER BY e.created_at DESC, e.id DESC
+        `, [isAdmin, req.user.username || ""]);
+        return res.json({ success: true, count: result.rowCount, assignments: result.rows });
+    } catch (error) {
+        console.error("Get Assigned Tickets Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to retrieve assigned tickets." });
+    }
+};
+
+const getAllAssignments = async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT e.id AS escalation_id, e.conversation_id, c.customer_id,
+                   cu.customer_name, cu.whatsapp_number, e.escalation_reason,
+                   e.priority, e.case_status, e.created_at, e.resolved_at,
+                   e.assigned_agent, c.conversation_status, c.channel, c.started_at
+            FROM escalation_cases e
+            JOIN conversations c ON c.id = e.conversation_id
+            JOIN customers cu ON cu.id = c.customer_id
+            WHERE e.assigned_agent IS NOT NULL
+            ORDER BY e.created_at DESC, e.id DESC
+        `);
+        return res.json({ success: true, count: result.rowCount, assignments: result.rows });
+    } catch (error) {
+        console.error("Get All Assignments Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to retrieve assignments." });
+    }
+};
+
+const assignEscalation = async (req, res) => {
+    try {
+        const escalationId = Number(req.params.id);
+        const agentId = Number(req.body.agent_id);
+        if (!Number.isInteger(escalationId) || escalationId < 1 || !Number.isInteger(agentId) || agentId < 1) {
+            return res.status(400).json({ success: false, message: "Choose a valid escalation and agent." });
+        }
+        const agent = await pool.query(
+            "SELECT id, username, first_name, last_name, is_active FROM agent_users WHERE id = $1",
+            [agentId]
+        );
+        if (!agent.rowCount || !agent.rows[0].is_active) {
+            return res.status(400).json({ success: false, message: "Selected agent does not exist or is disabled." });
+        }
+        const result = await pool.query(`
+            UPDATE escalation_cases
+            SET assigned_agent = $1, case_status = 'assigned'
+            WHERE id = $2
+            RETURNING id AS escalation_id, conversation_id, assigned_agent, case_status
+        `, [agent.rows[0].username, escalationId]);
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Escalation ticket not found." });
+        await pool.query(
+            "UPDATE conversations SET assigned_agent = $1 WHERE id = $2",
+            [agent.rows[0].username, result.rows[0].conversation_id]
+        );
+        await pool.query(
+            `INSERT INTO admin_audit_logs (actor_username, action, details)
+             VALUES ($1, 'escalation.assigned', $2::jsonb)`,
+            [req.user.username, JSON.stringify({ escalation_id: escalationId, conversation_id: result.rows[0].conversation_id, agent_id: agentId, assigned_agent: agent.rows[0].username })]
+        );
+        return res.json({ success: true, message: "Escalation assigned.", assignment: result.rows[0], agent: agent.rows[0] });
+    } catch (error) {
+        console.error("Assign Escalation Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to assign escalation." });
+    }
+};
+
 const getCustomers = async (req, res) => {
     try {
         const result = await pool.query(`
@@ -292,6 +373,9 @@ module.exports = {
     getConversationMessages,
     markConversationAsRead,
     getEscalations,
+    getAssignedTickets,
+    getAllAssignments,
+    assignEscalation,
     getCustomers,
     getProductCategories,
     getProducts,

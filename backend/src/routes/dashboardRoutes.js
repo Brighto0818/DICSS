@@ -23,6 +23,9 @@ router.get(
 
 // Escalations and customers
 router.get("/escalations", dashboardController.getEscalations);
+router.post("/escalations/:id/assign", requireAdmin, dashboardController.assignEscalation);
+router.get("/assignments", dashboardController.getAssignedTickets);
+router.get("/assignments/all", requireAdmin, dashboardController.getAllAssignments);
 router.get("/customers", requireAdmin, dashboardController.getCustomers);
 
 // Product catalogue
