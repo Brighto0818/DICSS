@@ -1,6 +1,10 @@
 
 const pool = require("../config/database");
 
+const {
+    sendEscalationNotification
+} = require("./emailService");
+
 // 1. Create an escalation case
 const createEscalationCase = async (
     conversationId,
@@ -9,6 +13,8 @@ const createEscalationCase = async (
     aiSummary = null
 ) => {
     const client = await pool.connect();
+
+    let transactionStarted = false;
 
     try {
         // Validate conversation ID
@@ -49,8 +55,9 @@ const createEscalationCase = async (
 
         // Start database transaction
         await client.query("BEGIN");
+        transactionStarted = true;
 
-        // Confirm that the conversation exists
+        // Confirm conversation exists
         const conversation = await client.query(
             `SELECT id
              FROM conversations
@@ -63,7 +70,7 @@ const createEscalationCase = async (
             throw new Error("Conversation not found.");
         }
 
-        // Create the escalation case
+        // Create escalation case
         const result = await client.query(
             `INSERT INTO escalation_cases (
                 conversation_id,
@@ -84,19 +91,29 @@ const createEscalationCase = async (
 
         let escalationCase = result.rows[0];
 
-        // If a case already exists, retrieve it
+        // Identify whether this is a newly created case
+        const isNewEscalation = Boolean(escalationCase);
+
+        // Retrieve existing case if one already exists
         if (!escalationCase) {
             const existingCase = await client.query(
                 `SELECT *
                  FROM escalation_cases
-                 WHERE conversation_id = $1::INTEGER`,
+                 WHERE conversation_id = $1::INTEGER
+                 LIMIT 1`,
                 [conversationId]
             );
 
             escalationCase = existingCase.rows[0];
+
+            if (!escalationCase) {
+                throw new Error(
+                    "Escalation case could not be created or retrieved."
+                );
+            }
         }
 
-        // Mark the conversation as escalated
+        // Mark conversation as escalated
         await client.query(
             `UPDATE conversations
              SET conversation_status = 'escalated'
@@ -104,16 +121,52 @@ const createEscalationCase = async (
             [conversationId]
         );
 
-        // Complete the transaction
+        // Commit database transaction
         await client.query("COMMIT");
+        transactionStarted = false;
+
+        console.log("[DICSS] Escalation case saved:", {
+            escalationId: escalationCase.id,
+            conversationId,
+            isNewEscalation
+        });
+
+        // Send email only for newly created escalation cases
+        if (isNewEscalation) {
+            try {
+                const emailResult =
+                    await sendEscalationNotification(escalationCase);
+
+                console.log(
+                    "[DICSS EMAIL] Escalation notification result:",
+                    emailResult
+                );
+
+            } catch (emailError) {
+                // Email failure must not undo escalation
+                console.error(
+                    "[DICSS EMAIL] Notification failed:",
+                    emailError.message
+                );
+            }
+        }
 
         return escalationCase;
 
     } catch (error) {
-        await client.query("ROLLBACK");
+        if (transactionStarted) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error(
+                    "[DICSS] Transaction rollback failed:",
+                    rollbackError.message
+                );
+            }
+        }
 
         console.error(
-            "Escalation Creation Error:",
+            "[DICSS] Escalation Creation Error:",
             error.message
         );
 
@@ -123,6 +176,7 @@ const createEscalationCase = async (
         client.release();
     }
 };
+
 
 // 2. Retrieve an escalation case using conversation ID
 const getEscalationByConversation = async (conversationId) => {
@@ -146,13 +200,14 @@ const getEscalationByConversation = async (conversationId) => {
 
     } catch (error) {
         console.error(
-            "Escalation Lookup Error:",
+            "[DICSS] Escalation Lookup Error:",
             error.message
         );
 
         throw error;
     }
 };
+
 
 // 3. Assign an escalation case to an agent
 const assignEscalationCase = async (
@@ -187,13 +242,14 @@ const assignEscalationCase = async (
 
     } catch (error) {
         console.error(
-            "Agent Assignment Error:",
+            "[DICSS] Agent Assignment Error:",
             error.message
         );
 
         throw error;
     }
 };
+
 
 // 4. Update an escalation case status
 const updateEscalationStatus = async (
@@ -220,7 +276,6 @@ const updateEscalationStatus = async (
             throw new Error("Invalid escalation status.");
         }
 
-        // Determine resolution timestamp separately
         const resolvedAt =
             ["resolved", "closed"].includes(status)
                 ? new Date()
@@ -239,7 +294,7 @@ const updateEscalationStatus = async (
 
     } catch (error) {
         console.error(
-            "Escalation Status Update Error:",
+            "[DICSS] Escalation Status Update Error:",
             error.message
         );
 
@@ -247,7 +302,7 @@ const updateEscalationStatus = async (
     }
 };
 
-// Export escalation functions
+
 module.exports = {
     createEscalationCase,
     getEscalationByConversation,
