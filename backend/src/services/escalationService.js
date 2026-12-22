@@ -5,6 +5,7 @@ const {
     sendEscalationNotification
 } = require("./emailService");
 
+
 // 1. Create an escalation case
 const createEscalationCase = async (
     conversationId,
@@ -15,6 +16,7 @@ const createEscalationCase = async (
     const client = await pool.connect();
 
     let transactionStarted = false;
+    let customerDetails = {};
 
     try {
         // Validate conversation ID
@@ -57,18 +59,27 @@ const createEscalationCase = async (
         await client.query("BEGIN");
         transactionStarted = true;
 
-        // Confirm conversation exists
+        // Retrieve conversation and associated customer
         const conversation = await client.query(
-            `SELECT id
-             FROM conversations
-             WHERE id = $1::INTEGER
-             FOR UPDATE`,
+            `SELECT
+                co.id AS conversation_id,
+                cu.id AS customer_id,
+                cu.customer_name,
+                cu.whatsapp_number,
+                cu.preferred_language
+             FROM conversations co
+             LEFT JOIN customers cu
+                ON co.customer_id = cu.id
+             WHERE co.id = $1::INTEGER
+             FOR UPDATE OF co`,
             [conversationId]
         );
 
         if (conversation.rows.length === 0) {
             throw new Error("Conversation not found.");
         }
+
+        customerDetails = conversation.rows[0];
 
         // Create escalation case
         const result = await client.query(
@@ -91,10 +102,10 @@ const createEscalationCase = async (
 
         let escalationCase = result.rows[0];
 
-        // Identify whether this is a newly created case
+        // Check whether a new escalation was created
         const isNewEscalation = Boolean(escalationCase);
 
-        // Retrieve existing case if one already exists
+        // Retrieve existing escalation if one already exists
         if (!escalationCase) {
             const existingCase = await client.query(
                 `SELECT *
@@ -108,7 +119,7 @@ const createEscalationCase = async (
 
             if (!escalationCase) {
                 throw new Error(
-                    "Escalation case could not be created or retrieved."
+                    "Escalation case could not be retrieved."
                 );
             }
         }
@@ -121,7 +132,7 @@ const createEscalationCase = async (
             [conversationId]
         );
 
-        // Commit database transaction
+        // Commit transaction
         await client.query("COMMIT");
         transactionStarted = false;
 
@@ -131,19 +142,21 @@ const createEscalationCase = async (
             isNewEscalation
         });
 
-        // Send email only for newly created escalation cases
+        // Send email only when a new case is created
         if (isNewEscalation) {
             try {
                 const emailResult =
-                    await sendEscalationNotification(escalationCase);
+                    await sendEscalationNotification(
+                        escalationCase,
+                        customerDetails
+                    );
 
                 console.log(
-                    "[DICSS EMAIL] Escalation notification result:",
+                    "[DICSS EMAIL] Notification result:",
                     emailResult
                 );
 
             } catch (emailError) {
-                // Email failure must not undo escalation
                 console.error(
                     "[DICSS EMAIL] Notification failed:",
                     emailError.message
@@ -159,7 +172,7 @@ const createEscalationCase = async (
                 await client.query("ROLLBACK");
             } catch (rollbackError) {
                 console.error(
-                    "[DICSS] Transaction rollback failed:",
+                    "[DICSS] Rollback failed:",
                     rollbackError.message
                 );
             }
@@ -303,6 +316,7 @@ const updateEscalationStatus = async (
 };
 
 
+// Export escalation functions
 module.exports = {
     createEscalationCase,
     getEscalationByConversation,

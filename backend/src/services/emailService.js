@@ -15,6 +15,7 @@ const getResendClient = () => {
     return resendClient;
 };
 
+// Escape HTML to prevent customer content from injecting markup
 const escapeHtml = (value) =>
     String(value ?? "Not provided").replace(
         /[&<>"']/g,
@@ -27,7 +28,11 @@ const escapeHtml = (value) =>
         })[character]
     );
 
-const sendEscalationNotification = async (escalationCase) => {
+// Send escalation notification
+const sendEscalationNotification = async (
+    escalationCase,
+    customer = {}
+) => {
     if (!escalationCase || !escalationCase.id) {
         throw new Error("A valid escalation case is required.");
     }
@@ -38,7 +43,7 @@ const sendEscalationNotification = async (escalationCase) => {
 
     if (!recipient) {
         console.warn(
-            "[DICSS EMAIL] ESCALATION_EMAIL is missing. Notification skipped."
+            "[DICSS EMAIL] ESCALATION_EMAIL is not configured."
         );
 
         return {
@@ -49,24 +54,87 @@ const sendEscalationNotification = async (escalationCase) => {
 
     const resend = getResendClient();
 
+    // Customer information
+    const customerName =
+        customer.customer_name?.trim() || "Name not provided";
+
+    const whatsappNumber =
+        customer.whatsapp_number || "Number not available";
+
+    // Escalation information
     const escalationId = escapeHtml(escalationCase.id);
-    const conversationId = escapeHtml(escalationCase.conversation_id);
-    const priority = escapeHtml(escalationCase.priority);
-    const reason = escapeHtml(escalationCase.escalation_reason);
-    const summary = escapeHtml(
-        escalationCase.ai_summary || "No AI summary available."
+    const conversationId = escapeHtml(
+        escalationCase.conversation_id
     );
+
+    const priority = escapeHtml(
+        escalationCase.priority || "normal"
+    );
+
+    const reason = escapeHtml(
+        escalationCase.escalation_reason
+    );
+
+    const summary = escapeHtml(
+        escalationCase.ai_summary ||
+        "No AI summary available."
+    );
+
+    const safeCustomerName = escapeHtml(customerName);
+    const safeWhatsappNumber = escapeHtml(whatsappNumber);
 
     const subject =
         `DICSS Escalation #${escalationId} - ${priority.toUpperCase()}`;
 
     const html = `
-        <div style="font-family:Arial,sans-serif;max-width:650px;margin:auto;color:#222;">
-            <h2 style="color:#b42318;">New Customer Escalation</h2>
+        <div style="
+            font-family: Arial, sans-serif;
+            max-width: 650px;
+            margin: auto;
+            color: #222;
+            line-height: 1.6;
+        ">
 
-            <p>A customer case has been escalated by DICSS.</p>
+            <h2 style="color: #b42318;">
+                New Customer Escalation
+            </h2>
 
-            <table style="border-collapse:collapse;width:100%;">
+            <p>
+                A customer case has been escalated by
+                DICSS and requires human assistance.
+            </p>
+
+            <h3>Customer Details</h3>
+
+            <table style="
+                border-collapse: collapse;
+                width: 100%;
+            ">
+                <tr>
+                    <td style="padding:10px;border:1px solid #ddd;">
+                        <strong>Customer Name</strong>
+                    </td>
+                    <td style="padding:10px;border:1px solid #ddd;">
+                        ${safeCustomerName}
+                    </td>
+                </tr>
+
+                <tr>
+                    <td style="padding:10px;border:1px solid #ddd;">
+                        <strong>WhatsApp Number</strong>
+                    </td>
+                    <td style="padding:10px;border:1px solid #ddd;">
+                        ${safeWhatsappNumber}
+                    </td>
+                </tr>
+            </table>
+
+            <h3>Escalation Details</h3>
+
+            <table style="
+                border-collapse: collapse;
+                width: 100%;
+            ">
                 <tr>
                     <td style="padding:10px;border:1px solid #ddd;">
                         <strong>Escalation ID</strong>
@@ -104,25 +172,42 @@ const sendEscalationNotification = async (escalationCase) => {
                 </tr>
             </table>
 
-            <h3>AI Summary</h3>
-            <p style="white-space:pre-wrap;">${summary}</p>
+            <h3>AI Conversation Summary</h3>
 
-            <p>Please review this case in the DICSS agent dashboard.</p>
+            <p style="white-space:pre-wrap;">
+                ${summary}
+            </p>
+
+            <p>
+                Please contact the customer using the
+                WhatsApp number above and review the case
+                in the DICSS agent dashboard.
+            </p>
 
             <hr />
-            <small>DICSS Automated Customer Support System</small>
+
+            <small>
+                DICSS Automated Customer Support System
+                <br />
+                D.light
+            </small>
         </div>
     `;
 
     const text = [
         "NEW DICSS CUSTOMER ESCALATION",
         "",
+        "CUSTOMER DETAILS",
+        `Customer Name: ${customerName}`,
+        `WhatsApp Number: ${whatsappNumber}`,
+        "",
+        "ESCALATION DETAILS",
         `Escalation ID: ${escalationCase.id}`,
         `Conversation ID: ${escalationCase.conversation_id}`,
         `Priority: ${escalationCase.priority}`,
         `Reason: ${escalationCase.escalation_reason}`,
         "",
-        "AI Summary:",
+        "AI SUMMARY",
         escalationCase.ai_summary || "No AI summary available.",
         "",
         "Please review this case in the DICSS agent dashboard."
@@ -150,6 +235,7 @@ const sendEscalationNotification = async (escalationCase) => {
 
     console.log("[DICSS EMAIL] Notification accepted:", {
         escalationId: escalationCase.id,
+        customerName,
         emailId: data?.id
     });
 
