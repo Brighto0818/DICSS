@@ -1,8 +1,9 @@
 
-const API_ORIGIN = "";
-const API_BASE_URL = "/api/dashboard";
-const AUTH_BASE_URL = "/api/auth";
-const ADMIN_BASE_URL = "/api/admin";
+const configuredApiOrigin = document.querySelector('meta[name="dicss-api-origin"]')?.content?.trim() || "";
+const API_ORIGIN = configuredApiOrigin.replace(/\/+$/, "");
+const API_BASE_URL = `${API_ORIGIN}/api/dashboard`;
+const AUTH_BASE_URL = `${API_ORIGIN}/api/auth`;
+const ADMIN_BASE_URL = `${API_ORIGIN}/api/admin`;
 
 let currentUser = null;
 let conversations = [];

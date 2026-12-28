@@ -1,10 +1,14 @@
 
-const cloudinary = require("../config/cloudinary");
+const { cloudinary, isConfigured } = require("../config/cloudinary");
 
 const uploadProductImageToCloudinary = file => {
     return new Promise((resolve, reject) => {
         if (!file || !file.buffer) {
             return reject(new Error("No valid image file was provided."));
+        }
+
+        if (!isConfigured) {
+            return reject(new Error("Cloudinary is not configured on the backend. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in Render environment variables."));
         }
 
         const stream = cloudinary.uploader.upload_stream(

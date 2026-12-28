@@ -27,7 +27,17 @@ const upload = multer({
 
 const uploadProductImage = (req, res, next) => {
     upload.single("product_image")(req, res, error => {
-        if (!error) return next();
+        if (!error) {
+            if (req.file) {
+                console.info("[PRODUCT UPLOAD] Multer received product_image:", {
+                    mimetype: req.file.mimetype,
+                    size: req.file.size
+                });
+            } else if (req.is("multipart/form-data")) {
+                console.warn("[PRODUCT UPLOAD] Multipart request reached the backend without product_image.");
+            }
+            return next();
+        }
 
         if (error instanceof multer.MulterError) {
             if (error.code === "LIMIT_FILE_SIZE") {

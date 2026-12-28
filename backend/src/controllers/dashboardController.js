@@ -765,14 +765,10 @@ const addProduct = async (req, res) => {
             });
         }
 
-        console.log("[PRODUCT UPLOAD] File received:", req.file
-            ? {
-                originalname: req.file.originalname,
-                mimetype: req.file.mimetype,
-                size: req.file.size
-            }
-            : "NO FILE RECEIVED"
-        );
+        console.log("[PRODUCT UPLOAD] Controller reached:", {
+            hasFile: Boolean(req.file),
+            contentType: req.get("content-type") || "unknown"
+        });
 
         if (req.file) {
             uploadedImage = await uploadProductImageToCloudinary(req.file);

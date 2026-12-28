@@ -1,11 +1,16 @@
 const http = require("node:http");
+const https = require("node:https");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const HOST = process.env.FRONTEND_HOST || "127.0.0.1";
 const PORT = Number(process.env.FRONTEND_PORT || 5500);
-const API_HOST = process.env.API_HOST || "127.0.0.1";
-const API_PORT = Number(process.env.API_PORT || 5000);
+const API_UPSTREAM_URL = process.env.API_UPSTREAM_URL ||
+    (process.env.API_HOST
+        ? `http://${process.env.API_HOST}:${Number(process.env.API_PORT || 5000)}`
+        : "https://dicss-dcj3.onrender.com");
+const API_UPSTREAM = new URL(API_UPSTREAM_URL);
+const API_TRANSPORT = API_UPSTREAM.protocol === "https:" ? https : http;
 const ROOT = __dirname;
 const MIME_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -20,21 +25,23 @@ const MIME_TYPES = {
 
 const server = http.createServer((request, response) => {
     if (request.url.startsWith("/api/")) {
-        const proxyRequest = http.request({
-            hostname: API_HOST,
-            port: API_PORT,
-            path: request.url,
+        const upstreamPath = `${API_UPSTREAM.pathname.replace(/\/$/, "")}${request.url}`;
+        const proxyRequest = API_TRANSPORT.request({
+            protocol: API_UPSTREAM.protocol,
+            hostname: API_UPSTREAM.hostname,
+            port: API_UPSTREAM.port || undefined,
+            path: upstreamPath,
             method: request.method,
-            headers: { ...request.headers, host: `${API_HOST}:${API_PORT}` }
+            headers: { ...request.headers, host: API_UPSTREAM.host }
         }, proxyResponse => {
             response.writeHead(proxyResponse.statusCode || 502, proxyResponse.headers);
             proxyResponse.pipe(response);
         });
-        proxyRequest.setTimeout(15000, () => proxyRequest.destroy(new Error("API request timed out.")));
+        proxyRequest.setTimeout(120000, () => proxyRequest.destroy(new Error("API request timed out.")));
         proxyRequest.on("error", error => {
             if (!response.headersSent) {
                 response.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-                response.end(JSON.stringify({ success: false, message: `Backend API unavailable at ${API_HOST}:${API_PORT}. Start the backend and retry.` }));
+                response.end(JSON.stringify({ success: false, message: `Backend API unavailable at ${API_UPSTREAM.origin}. Retry after the backend is available.` }));
             }
         });
         request.pipe(proxyRequest);
@@ -79,5 +86,5 @@ const server = http.createServer((request, response) => {
 });
 
 server.listen(PORT, HOST, () => {
-    console.log(`DICSS frontend running at http://${HOST}:${PORT}; API proxy to http://${API_HOST}:${API_PORT}`);
+    console.log(`DICSS frontend running at http://${HOST}:${PORT}; API proxy to ${API_UPSTREAM.origin}`);
 });
