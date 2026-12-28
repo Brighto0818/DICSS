@@ -875,3 +875,51 @@ body.conversation-modal-open { overflow: hidden; }
 .admin-only[hidden] {
     display: none !important;
 }
+
+/* =========================================
+   PRODUCT IMAGE UPLOAD
+========================================= */
+
+.product-image-upload {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+
+.product-image-upload > label {
+    display: block;
+    margin-bottom: 10px;
+    font-weight: 600;
+}
+
+.product-image-upload input[type="file"] {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #dbe2ea;
+    border-radius: 7px;
+    background: #fff;
+}
+
+#product-image-preview-container {
+    margin-top: 15px;
+}
+
+#product-image-preview {
+    display: block;
+    width: 180px;
+    height: 150px;
+    object-fit: contain;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    margin-bottom: 10px;
+}
+
+.form-hint {
+    margin-top: 8px;
+    color: #64748b;
+    font-size: 12px;
+}
