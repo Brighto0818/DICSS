@@ -1,6 +1,10 @@
 const express = require("express");
 const router = express.Router();
 
+const {
+    uploadProductImage
+} = require("../middleware/productUploadMiddleware");
+
 const dashboardController = require("../controllers/dashboardController");
 const agentConversationController = require("../controllers/agentConversationController");
 const { requireAdmin, requireUser, requireAvailableAgent } = require("../middleware/authMiddleware");
@@ -31,7 +35,19 @@ router.get("/customers", requireAdmin, dashboardController.getCustomers);
 // Product catalogue
 router.get("/product-categories", requireAdmin, dashboardController.getProductCategories);
 router.get("/products", requireAdmin, dashboardController.getProducts);
-router.post("/products", requireAdmin, dashboardController.addProduct);
-router.put("/products/:id", requireAdmin, dashboardController.updateProduct);
+
+router.post(
+    "/products",
+    requireAdmin,
+    uploadProductImage,
+    dashboardController.addProduct
+);
+
+router.put(
+    "/products/:id",
+    requireAdmin,
+    uploadProductImage,
+    dashboardController.updateProduct
+);
 
 module.exports = router;
