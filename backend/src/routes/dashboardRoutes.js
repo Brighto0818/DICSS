@@ -7,6 +7,7 @@ const {
 
 const dashboardController = require("../controllers/dashboardController");
 const agentConversationController = require("../controllers/agentConversationController");
+const seriesController = require("../controllers/seriesController");
 const { requireAdmin, requireUser, requireAvailableAgent } = require("../middleware/authMiddleware");
 
 // Every dashboard endpoint requires a signed-in admin or agent.
@@ -36,10 +37,18 @@ router.get("/customers", requireAdmin, dashboardController.getCustomers);
 router.get("/product-categories", requireAdmin, dashboardController.getProductCategories);
 router.get("/products", requireAdmin, dashboardController.getProducts);
 
+// Confirm the admin password before a NEW product series is created
+router.post(
+    "/product-series/verify-admin",
+    requireAdmin,
+    seriesController.verifyAdminForSeries
+);
+
 router.post(
     "/products",
     requireAdmin,
     uploadProductImage,
+    seriesController.requireAuthForNewSeries,
     dashboardController.addProduct
 );
 
@@ -47,6 +56,7 @@ router.put(
     "/products/:id",
     requireAdmin,
     uploadProductImage,
+    seriesController.requireAuthForNewSeries,
     dashboardController.updateProduct
 );
 

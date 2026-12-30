@@ -901,6 +901,132 @@ async function loadProductCategories() {
             `).join("");
 }
 
+/* ---------- Product series dropdown ---------- */
+
+const NEW_SERIES_VALUE = "__new_series__";
+let sessionSeries = [];
+
+function getExistingSeries() {
+    const seen = new Map();
+
+    for (const name of [...products.map(p => p.product_series), ...sessionSeries]) {
+        const clean = String(name || "").trim();
+        if (clean && !seen.has(clean.toLowerCase())) seen.set(clean.toLowerCase(), clean);
+    }
+
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function refreshSeriesOptions(selected = "") {
+    const select = getElement("product-series-select");
+    if (!select) return;
+
+    const list = getExistingSeries();
+    const current = String(selected || "").trim();
+
+    if (current && !list.some(s => s.toLowerCase() === current.toLowerCase())) {
+        list.push(current);
+    }
+
+    select.innerHTML =
+        '<option value="">Select product series</option>' +
+        list.map(s => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join("") +
+        `<option value="${NEW_SERIES_VALUE}">+ Create new series (admin password)</option>`;
+
+    select.value = list.find(s => s.toLowerCase() === current.toLowerCase()) || "";
+}
+
+// Small modal that asks for text; password mode masks the input.
+function askDialog({ title, label, type = "text", okText = "Continue", error = "" }) {
+    return new Promise(resolve => {
+        const dialog = document.createElement("dialog");
+        dialog.innerHTML = `
+            <form method="dialog" style="display:grid;gap:12px;min-width:280px">
+                <h4 style="margin:0">${escapeHTML(title)}</h4>
+                <label>${escapeHTML(label)}
+                    <input name="value" type="${type}" autocomplete="off" required maxlength="120">
+                </label>
+                <p class="form-feedback error" ${error ? "" : "hidden"}>${escapeHTML(error)}</p>
+                <div style="display:flex;gap:8px;justify-content:flex-end">
+                    <button type="button" data-cancel>Cancel</button>
+                    <button type="submit">${escapeHTML(okText)}</button>
+                </div>
+            </form>`;
+        document.body.appendChild(dialog);
+
+        const finish = value => {
+            dialog.close();
+            dialog.remove();
+            resolve(value);
+        };
+
+        dialog.querySelector("[data-cancel]").addEventListener("click", () => finish(null));
+        dialog.addEventListener("cancel", event => { event.preventDefault(); finish(null); });
+        dialog.querySelector("form").addEventListener("submit", event => {
+            event.preventDefault();
+            finish(dialog.querySelector("input").value.trim());
+        });
+
+        dialog.showModal();
+        dialog.querySelector("input").focus();
+    });
+}
+
+async function handleSeriesChange(event) {
+    const select = event.currentTarget;
+    const tokenField = getElement("series-auth-token");
+
+    if (select.value !== NEW_SERIES_VALUE) return;
+
+    const previous = select.dataset.previous || "";
+    select.value = previous;
+
+    // 1. Ask for the admin password and verify it on the server.
+    let password = await askDialog({
+        title: "Admin confirmation",
+        label: "Enter admin password to create a new series",
+        type: "password",
+        okText: "Verify"
+    });
+
+    let token = null;
+
+    while (password) {
+        try {
+            const result = await fetchAPI("/product-series/verify-admin", {
+                method: "POST",
+                body: JSON.stringify({ password })
+            });
+            token = result.token;
+            break;
+        } catch (error) {
+            password = await askDialog({
+                title: "Admin confirmation",
+                label: "Enter admin password to create a new series",
+                type: "password",
+                okText: "Verify",
+                error: error.message
+            });
+        }
+    }
+
+    if (!token) return;
+
+    // 2. Ask for the new series name.
+    const name = await askDialog({
+        title: "New product series",
+        label: "Series name",
+        okText: "Create"
+    });
+
+    if (!name) return;
+
+    sessionSeries.push(name);
+    tokenField.value = token;
+    refreshSeriesOptions(name);
+    select.dataset.previous = select.value;
+}
+
 function openProductForm(product = null) {
     const form = getElement("product-form");
 
@@ -916,6 +1042,9 @@ function openProductForm(product = null) {
     getElement("product-form-title").textContent =
         product ? "Edit Product" : "Add Product";
 
+    getElement("series-auth-token").value = "";
+    refreshSeriesOptions(product?.product_series);
+
     for (const field of [
         "product_name",
         "category_id",
@@ -929,6 +1058,9 @@ function openProductForm(product = null) {
     if (currentProductImageUrl) {
         showProductImagePreview(currentProductImageUrl);
     }
+
+    getElement("product-series-select").dataset.previous =
+        getElement("product-series-select").value;
 
     form.elements.namedItem("product_name").focus();
 }
@@ -2004,6 +2136,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     getElement("product-form").addEventListener("submit", saveProduct);
+
+    const seriesSelect = getElement("product-series-select");
+    seriesSelect.addEventListener("change", event => {
+        if (event.currentTarget.value !== NEW_SERIES_VALUE) {
+            event.currentTarget.dataset.previous = event.currentTarget.value;
+        }
+        handleSeriesChange(event);
+    });
 
     const productImageInput = getElement("product-image-input");
 

@@ -1497,9 +1497,16 @@
                                     <label>
                                         Product series
 
-                                        <input
+                                        <select
                                             name="product_series"
-                                            maxlength="120"
+                                            id="product-series-select"
+                                        >
+                                            <option value="">Select product series</option>
+                                        </select>
+                                        <input
+                                            type="hidden"
+                                            name="series_auth_token"
+                                            id="series-auth-token"
                                         >
                                     </label>
 
