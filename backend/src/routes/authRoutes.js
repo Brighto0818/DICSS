@@ -4,7 +4,11 @@ const router = express.Router();
 const authController = require("../controllers/authController");
 const { requireAdmin, requireUser } = require("../middleware/authMiddleware");
 
+const passwordResetController = require("../controllers/passwordResetController");
+
 router.post("/login", authController.loginUser);
+router.post("/forgot-password", passwordResetController.requestPasswordReset);
+router.post("/reset-password", passwordResetController.resetPassword);
 router.post("/logout", requireUser, authController.logoutUser);
 router.get("/me", requireUser, authController.getUserSession);
 router.post("/availability", requireUser, authController.confirmAvailability);
