@@ -624,6 +624,7 @@ router.post("/twilio", async (req, res) => {
             "Caption length:",
             finalResponse.length
         );
+        console.log("[TWILIO] ACTUAL OUTBOUND MESSAGE:", JSON.stringify(finalResponse));
         console.log("=================================");
 
         try {
