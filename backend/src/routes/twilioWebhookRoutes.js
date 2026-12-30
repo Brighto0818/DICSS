@@ -323,6 +323,11 @@ const deliverWhatsAppMessage = async ({
 // 7. TWILIO INCOMING WEBHOOK
 // ==================================================
 
+// Empty TwiML: acknowledges the webhook WITHOUT sending any text.
+// (res.sendStatus(200) sends the body "OK", which Twilio delivers to the customer.)
+const acknowledgeTwilio = (res) =>
+    res.status(200).type("text/xml").send("<Response></Response>");
+
 router.post("/twilio", async (req, res) => {
     const receivedAt = new Date().toISOString();
 
@@ -350,7 +355,7 @@ router.post("/twilio", async (req, res) => {
                 "[TWILIO] Invalid incoming WhatsApp payload."
             );
 
-            return res.sendStatus(200);
+            return acknowledgeTwilio(res);
         }
 
         const cleanMessage = incomingMessage.trim();
@@ -392,7 +397,7 @@ router.post("/twilio", async (req, res) => {
                 );
             });
 
-            return res.sendStatus(200);
+            return acknowledgeTwilio(res);
         }
 
         if (!result) {
@@ -400,7 +405,7 @@ router.post("/twilio", async (req, res) => {
                 "[DICSS] No processing result returned."
             );
 
-            return res.sendStatus(200);
+            return acknowledgeTwilio(res);
         }
 
         // ------------------------------------------
@@ -414,7 +419,7 @@ router.post("/twilio", async (req, res) => {
 
             // Do not send an automatic AI response while
             // the conversation is under human-agent control.
-            return res.sendStatus(200);
+            return acknowledgeTwilio(res);
         }
 
         // ------------------------------------------
@@ -600,7 +605,7 @@ router.post("/twilio", async (req, res) => {
                 "[DICSS] No customer response required."
             );
 
-            return res.sendStatus(200);
+            return acknowledgeTwilio(res);
         }
 
         // ------------------------------------------
@@ -673,7 +678,7 @@ router.post("/twilio", async (req, res) => {
         // 7.9 ACKNOWLEDGE TWILIO
         // ------------------------------------------
 
-        return res.sendStatus(200);
+        return acknowledgeTwilio(res);
 
     } catch (error) {
         console.error("=================================");
@@ -684,7 +689,7 @@ router.post("/twilio", async (req, res) => {
         console.error("Stack:", error.stack);
         console.error("=================================");
 
-        return res.sendStatus(200);
+        return acknowledgeTwilio(res);
     }
 });
 
