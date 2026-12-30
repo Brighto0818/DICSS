@@ -46,9 +46,45 @@ const pool = new Pool({
     },
 
     max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000
+
+    // Drop idle connections BEFORE Neon suspends/kills them, so we never
+    // reuse a dead socket after a long quiet period.
+    idleTimeoutMillis: 10000,
+
+    // Allow time for Neon to wake up from scale-to-zero (cold start).
+    connectionTimeoutMillis: 30000,
+
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 5000
 });
+
+// Retry once on connection-level failures (stale socket / waking database)
+// so the first message after a long idle period still gets processed.
+const originalQuery = pool.query.bind(pool);
+
+const isConnectionError = (error) =>
+    /terminated|ECONNRESET|ETIMEDOUT|EPIPE|timeout|Connection|ENOTFOUND|57P01/i
+        .test(`${error?.code || ""} ${error?.message || ""}`);
+
+pool.query = async (...args) => {
+    const attempts = 3;
+
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await originalQuery(...args);
+        } catch (error) {
+            if (attempt >= attempts || !isConnectionError(error)) {
+                throw error;
+            }
+
+            console.warn(
+                `[DATABASE] Query failed (${error.message}). Retry ${attempt}/${attempts - 1}...`
+            );
+
+            await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+        }
+    }
+};
 
 // ==========================================
 // 3. MONITOR DATABASE CONNECTIONS

@@ -325,8 +325,16 @@ const deliverWhatsAppMessage = async ({
 
 // Empty TwiML: acknowledges the webhook WITHOUT sending any text.
 // (res.sendStatus(200) sends the body "OK", which Twilio delivers to the customer.)
-const acknowledgeTwilio = (res) =>
-    res.status(200).type("text/xml").send("<Response></Response>");
+const acknowledgeTwilio = (res) => {
+    if (res.headersSent) {
+        return;
+    }
+
+    return res.status(200).type("text/xml").send("<Response></Response>");
+};
+
+// Remember recent MessageSids so Twilio retries are not processed twice.
+const recentMessageSids = new Set();
 
 router.post("/twilio", async (req, res) => {
     const receivedAt = new Date().toISOString();
@@ -364,6 +372,25 @@ router.post("/twilio", async (req, res) => {
             /^whatsapp:/,
             ""
         );
+
+        // Acknowledge Twilio IMMEDIATELY. Twilio only waits ~15 seconds, and
+        // after a long idle period the database/server may need longer to
+        // wake up. The reply is delivered afterwards through the REST API.
+        const messageSid = req.body?.MessageSid;
+
+        if (messageSid) {
+            if (recentMessageSids.has(messageSid)) {
+                return acknowledgeTwilio(res);
+            }
+
+            recentMessageSids.add(messageSid);
+
+            if (recentMessageSids.size > 500) {
+                recentMessageSids.delete(recentMessageSids.values().next().value);
+            }
+        }
+
+        acknowledgeTwilio(res);
 
         console.log("[TWILIO] Customer:", whatsappNumber);
         console.log("[TWILIO] Message:", cleanMessage);
