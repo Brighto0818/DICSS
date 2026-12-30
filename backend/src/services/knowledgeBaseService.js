@@ -1,12 +1,26 @@
 
 const pool = require("../config/database");
 
-// 1. Retrieve approved product specifications
+// ==================================================
+// 1. VALIDATE PRODUCT ID
+// ==================================================
+
+const validateProductId = (productId) => {
+    if (
+        !Number.isInteger(productId) ||
+        productId <= 0
+    ) {
+        throw new Error("A valid product ID is required.");
+    }
+};
+
+// ==================================================
+// 2. RETRIEVE APPROVED PRODUCT SPECIFICATIONS
+// ==================================================
+
 const getProductSpecifications = async (productId) => {
     try {
-        if (!Number.isInteger(productId) || productId <= 0) {
-            throw new Error("A valid product ID is required.");
-        }
+        validateProductId(productId);
 
         const result = await pool.query(
             `SELECT
@@ -26,7 +40,7 @@ const getProductSpecifications = async (productId) => {
 
     } catch (error) {
         console.error(
-            "Product Specification Retrieval Error:",
+            "[KNOWLEDGE BASE] Product specification retrieval error:",
             error.message
         );
 
@@ -34,13 +48,13 @@ const getProductSpecifications = async (productId) => {
     }
 };
 
+// ==================================================
+// 3. RETRIEVE APPROVED TROUBLESHOOTING GUIDES
+// ==================================================
 
-// 2. Retrieve approved troubleshooting guides
 const getTroubleshootingGuides = async (productId) => {
     try {
-        if (!Number.isInteger(productId) || productId <= 0) {
-            throw new Error("A valid product ID is required.");
-        }
+        validateProductId(productId);
 
         const result = await pool.query(
             `SELECT
@@ -64,7 +78,7 @@ const getTroubleshootingGuides = async (productId) => {
 
     } catch (error) {
         console.error(
-            "Troubleshooting Guide Retrieval Error:",
+            "[KNOWLEDGE BASE] Troubleshooting guide retrieval error:",
             error.message
         );
 
@@ -72,15 +86,19 @@ const getTroubleshootingGuides = async (productId) => {
     }
 };
 
+// ==================================================
+// 4. SEARCH APPROVED FREQUENTLY ASKED QUESTIONS
+// ==================================================
 
-// 3. Search approved frequently asked questions
 const searchFAQs = async (searchTerm) => {
     try {
         if (
             typeof searchTerm !== "string" ||
-            searchTerm.trim() === ""
+            !searchTerm.trim()
         ) {
-            throw new Error("A valid FAQ search term is required.");
+            throw new Error(
+                "A valid FAQ search term is required."
+            );
         }
 
         const searchPattern = `%${searchTerm.trim()}%`;
@@ -118,7 +136,7 @@ const searchFAQs = async (searchTerm) => {
 
     } catch (error) {
         console.error(
-            "FAQ Search Error:",
+            "[KNOWLEDGE BASE] FAQ search error:",
             error.message
         );
 
@@ -126,21 +144,32 @@ const searchFAQs = async (searchTerm) => {
     }
 };
 
+// ==================================================
+// 5. RETRIEVE COMPLETE APPROVED PRODUCT KNOWLEDGE
+// ==================================================
 
-// 4. Retrieve all approved knowledge for a product
 const getProductKnowledge = async (productId) => {
-    try {
-        if (!Number.isInteger(productId) || productId <= 0) {
-            throw new Error("A valid product ID is required.");
-        }
+    let client;
 
-        // Confirm that the product itself is approved
-        const productResult = await pool.query(
+    try {
+        validateProductId(productId);
+
+        // Use one database connection for consistent retrieval.
+        client = await pool.connect();
+
+        await client.query("BEGIN TRANSACTION READ ONLY");
+
+        // ------------------------------------------
+        // 5.1 Retrieve approved product
+        // ------------------------------------------
+
+        const productResult = await client.query(
             `SELECT
                 products.id,
                 products.product_name,
                 products.model_number,
                 products.description,
+                products.image_url,
                 product_categories.category_name
              FROM products
              LEFT JOIN product_categories
@@ -152,36 +181,84 @@ const getProductKnowledge = async (productId) => {
         );
 
         if (productResult.rows.length === 0) {
+            await client.query("COMMIT");
             return null;
         }
 
-        // Retrieve approved specifications
-        const specifications = await getProductSpecifications(
-            productId
+        // ------------------------------------------
+        // 5.2 Retrieve approved specifications
+        // ------------------------------------------
+
+        const specificationsResult = await client.query(
+            `SELECT
+                specification_name,
+                specification_value
+             FROM product_specifications
+             WHERE product_id = $1::INTEGER
+             AND approval_status = 'approved'
+             ORDER BY specification_name ASC`,
+            [productId]
         );
 
-        // Retrieve approved troubleshooting guides
-        const troubleshootingGuides =
-            await getTroubleshootingGuides(productId);
+        // ------------------------------------------
+        // 5.3 Retrieve approved troubleshooting guides
+        // ------------------------------------------
+
+        const troubleshootingResult = await client.query(
+            `SELECT
+                id,
+                issue_title,
+                issue_description,
+                troubleshooting_steps
+             FROM troubleshooting_guides
+             WHERE product_id = $1::INTEGER
+             AND approval_status = 'approved'
+             ORDER BY issue_title ASC`,
+            [productId]
+        );
+
+        await client.query("COMMIT");
+
+        // ------------------------------------------
+        // 5.4 Return complete knowledge
+        // ------------------------------------------
 
         return {
             product: productResult.rows[0],
-            specifications,
-            troubleshootingGuides
+            specifications: specificationsResult.rows,
+            troubleshootingGuides: troubleshootingResult.rows
         };
 
     } catch (error) {
+        if (client) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error(
+                    "[KNOWLEDGE BASE] Rollback failed:",
+                    rollbackError.message
+                );
+            }
+        }
+
         console.error(
-            "Product Knowledge Retrieval Error:",
+            "[KNOWLEDGE BASE] Product knowledge retrieval error:",
             error.message
         );
 
         throw error;
+
+    } finally {
+        if (client) {
+            client.release();
+        }
     }
 };
 
+// ==================================================
+// 6. EXPORT KNOWLEDGE BASE FUNCTIONS
+// ==================================================
 
-// Export knowledge base functions
 module.exports = {
     getProductSpecifications,
     getTroubleshootingGuides,

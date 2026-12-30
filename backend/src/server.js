@@ -6,31 +6,45 @@ const cors = require("cors");
 const helmet = require("helmet");
 const cookieParser = require("cookie-parser");
 
-// Routes
+// ==================================================
+// 1. ROUTES
+// ==================================================
+
 const healthRoutes = require("./routes/healthRoutes");
 const chatRoutes = require("./routes/chatRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
-const whatsappWebhookRoutes = require("./routes/whatsappWebhookRoutes");
 const twilioWebhookRoutes = require("./routes/twilioWebhookRoutes");
 
-// Create Express application
+// ==================================================
+// 2. CREATE EXPRESS APPLICATION
+// ==================================================
+
 const app = express();
 
-// Server configuration
+// ==================================================
+// 3. SERVER CONFIGURATION
+// ==================================================
+
 const PORT = Number(process.env.PORT || 5000);
 const HOST = process.env.HOST || "0.0.0.0";
 
-// Validate required environment variables
+// Validate required environment variables.
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is missing from the .env file.");
 }
 
-// Security middleware
+// ==================================================
+// 4. SECURITY MIDDLEWARE
+// ==================================================
+
 app.use(helmet());
 
-// CORS configuration
+// ==================================================
+// 5. CORS CONFIGURATION
+// ==================================================
+
 const configuredFrontendOrigins = (
     process.env.FRONTEND_URL || "http://127.0.0.1:5500"
 )
@@ -57,35 +71,48 @@ app.use(cors({
     credentials: true
 }));
 
-// Body parsing middleware
+// ==================================================
+// 6. BODY PARSING MIDDLEWARE
+// ==================================================
+
+// Twilio sends incoming WhatsApp webhook data as
+// application/x-www-form-urlencoded.
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
-// Cookie middleware
+// ==================================================
+// 7. COOKIE MIDDLEWARE
+// ==================================================
+
 app.use(cookieParser());
 
-// Health routes
+// ==================================================
+// 8. REGISTER API ROUTES
+// ==================================================
+
+// Health monitoring
 app.use("/api/health", healthRoutes);
 
-// Chat routes
+// Customer chatbot
 app.use("/api/chat", chatRoutes);
 
-// Dashboard routes
+// Agent dashboard
 app.use("/api/dashboard", dashboardRoutes);
 
-// Authentication routes
+// Authentication
 app.use("/api/auth", authRoutes);
 
-// Admin routes
+// Administration
 app.use("/api/admin", adminRoutes);
 
-// Twilio WhatsApp webhook
+// Twilio WhatsApp integration
 app.use("/api/whatsapp", twilioWebhookRoutes);
 
-// Meta WhatsApp webhook
-app.use("/api/whatsapp", whatsappWebhookRoutes);
+// ==================================================
+// 9. WELCOME ROUTE
+// ==================================================
 
-// Welcome route
 app.get("/", (req, res) => {
     res.status(200).json({
         message: "D.light Intelligent Customer Support System",
@@ -94,7 +121,10 @@ app.get("/", (req, res) => {
     });
 });
 
-// Handle unknown routes
+// ==================================================
+// 10. HANDLE UNKNOWN ROUTES
+// ==================================================
+
 app.use((req, res) => {
     res.status(404).json({
         success: false,
@@ -102,7 +132,10 @@ app.use((req, res) => {
     });
 });
 
-// Global error handler
+// ==================================================
+// 11. GLOBAL ERROR HANDLER
+// ==================================================
+
 app.use((err, req, res, next) => {
     console.error("DICSS server error:", err.message);
 
@@ -116,7 +149,10 @@ app.use((err, req, res, next) => {
     });
 });
 
-// Monitor process lifecycle
+// ==================================================
+// 12. MONITOR PROCESS LIFECYCLE
+// ==================================================
+
 process.on("exit", (code) => {
     console.log("DICSS process exiting with code:", code);
 });
@@ -125,28 +161,39 @@ process.on("beforeExit", (code) => {
     console.log("DICSS process beforeExit:", code);
 });
 
-// Start server
+// ==================================================
+// 13. START SERVER
+// ==================================================
+
 const server = app.listen(PORT, HOST, () => {
     console.log("----------------------------------------");
     console.log("DICSS BACKEND STARTED SUCCESSFULLY");
     console.log("----------------------------------------");
+
     console.log(`Host: ${HOST}`);
     console.log(`Port: ${PORT}`);
     console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
     console.log(`AI Mode: ${process.env.AI_MODE || "mock"}`);
+
     console.log("----------------------------------------");
-    console.log("Registered API routes:");
+    console.log("REGISTERED API ROUTES");
+    console.log("----------------------------------------");
+
     console.log("GET  /");
     console.log("/api/health");
     console.log("/api/chat");
     console.log("/api/dashboard");
     console.log("/api/auth");
     console.log("/api/admin");
-    console.log("/api/whatsapp");
+    console.log("/api/whatsapp/twilio");
+
     console.log("----------------------------------------");
 });
 
-// Handle server startup errors
+// ==================================================
+// 14. HANDLE SERVER STARTUP ERRORS
+// ==================================================
+
 server.on("error", (error) => {
     console.error("DICSS server startup error:", error);
 
@@ -157,7 +204,10 @@ server.on("error", (error) => {
     process.exitCode = 1;
 });
 
-// Graceful shutdown
+// ==================================================
+// 15. GRACEFUL SHUTDOWN
+// ==================================================
+
 const shutdown = (signal) => {
     console.log(`\n${signal} received. Shutting down DICSS...`);
 
@@ -174,5 +224,9 @@ const shutdown = (signal) => {
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
+
+// ==================================================
+// 16. EXPORT APPLICATION
+// ==================================================
 
 module.exports = { app, server };

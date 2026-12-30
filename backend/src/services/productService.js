@@ -54,6 +54,25 @@ const matchesPhrase = (text, phrase) => {
     return pattern.test(text);
 };
 
+// Normalize product records returned by the catalogue.
+const normalizeProduct = (product) => {
+    if (!product) {
+        return "unknown";
+    }
+
+    return {
+        id: product.id || product.product_id,
+        productId: product.id || product.product_id,
+        type: "product",
+        productName: product.product_name,
+        modelNumber: product.model_number,
+        description: product.description || null,
+        image_url: product.image_url || null,
+        categoryName: product.category_name || null,
+        approvalStatus: product.approval_status || "approved"
+    };
+};
+
 // Identify a product only when explicitly mentioned.
 const identifyProduct = async (message) => {
     try {
@@ -95,7 +114,7 @@ const identifyProduct = async (message) => {
                     product.model_number
                 );
 
-                return identifiedProduct || "unknown";
+                return normalizeProduct(identifiedProduct);
             }
         }
 
@@ -119,11 +138,29 @@ const identifyProduct = async (message) => {
             }
 
             if (matchesPhrase(text, alias.alias_name)) {
+
+                // Category aliases must not be treated as products.
+                if (!alias.product_id) {
+                    return {
+                        type: "category",
+                        productId: null,
+                        id: null,
+                        productName: null,
+                        modelNumber: null,
+                        image_url: null,
+                        categoryId: alias.category_id,
+                        categoryName: alias.category_name,
+                        matchedAlias: alias.alias_name
+                    };
+                }
+
                 return {
-                    type: alias.product_id ? "product" : "category",
+                    id: alias.product_id,
                     productId: alias.product_id,
+                    type: "product",
                     productName: alias.product_name,
                     modelNumber: alias.model_number,
+                    image_url: alias.image_url || null,
                     categoryId: alias.category_id,
                     categoryName: alias.category_name,
                     matchedAlias: alias.alias_name

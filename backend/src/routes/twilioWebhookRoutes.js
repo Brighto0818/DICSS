@@ -6,122 +6,518 @@ const {
     processIncomingMessage
 } = require("../controllers/chatController");
 
-// Escape XML characters to prevent malformed TwiML.
-const escapeXML = (value) => {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&apos;");
+const {
+    getProductKnowledge
+} = require("../services/knowledgeBaseService");
+
+const {
+    sendWhatsAppMessage
+} = require("../services/twilioMessagingService");
+
+// ==================================================
+// 1. VALIDATE PRODUCT IMAGE URL
+// ==================================================
+
+const isValidImageUrl = (imageUrl) => {
+    if (
+        typeof imageUrl !== "string" ||
+        !imageUrl.trim()
+    ) {
+        return false;
+    }
+
+    try {
+        const parsedUrl = new URL(imageUrl.trim());
+
+        return (
+            parsedUrl.protocol === "https:" &&
+            Boolean(parsedUrl.hostname)
+        );
+    } catch {
+        return false;
+    }
 };
 
-// Build a valid TwiML response.
-const createTwiMLResponse = (message) => {
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-    <Message>${escapeXML(message)}</Message>
-</Response>`;
+// ==================================================
+// 2. PRODUCT HELPERS
+// ==================================================
+
+const getProductId = (product) => {
+    if (!product || typeof product !== "object") {
+        return null;
+    }
+
+    const id = Number(
+        product.id ?? product.productId
+    );
+
+    return Number.isInteger(id) && id > 0
+        ? id
+        : null;
 };
 
-// Receive incoming WhatsApp messages from Twilio.
+const getProductType = (product) => {
+    if (!product || typeof product !== "object") {
+        return "unknown";
+    }
+
+    if (product.type === "category") {
+        return "category";
+    }
+
+    if (product.type === "product") {
+        return "product";
+    }
+
+    return getProductId(product) !== null
+        ? "product"
+        : "unknown";
+};
+
+// ==================================================
+// 3. DETECT PRODUCT ENQUIRIES
+// ==================================================
+
+const isProductEnquiry = (message, result) => {
+    if (result?.salesEnquiry === true) {
+        return true;
+    }
+
+    const normalizedMessage = String(message || "")
+        .toLowerCase()
+        .trim();
+
+    const identifiedProduct = result?.identifiedProduct;
+
+    const productName = (
+        identifiedProduct?.product_name ||
+        identifiedProduct?.productName ||
+        ""
+    ).toLowerCase();
+
+    const modelNumber = (
+        identifiedProduct?.model_number ||
+        identifiedProduct?.modelNumber ||
+        ""
+    ).toLowerCase();
+
+    // A message containing the identified product name
+    // or model number is also treated as a product enquiry.
+    if (
+        (productName && normalizedMessage.includes(productName)) ||
+        (modelNumber && normalizedMessage.includes(modelNumber))
+    ) {
+        return true;
+    }
+
+    const keywords = [
+        "price",
+        "prices",
+        "cost",
+        "how much",
+        "features",
+        "specifications",
+        "specification",
+        "specs",
+        "details",
+        "tell me about",
+        "what is",
+        "what are",
+        "show me",
+        "picture",
+        "photo",
+        "image",
+        "available",
+        "buy",
+        "purchase",
+        "deposit",
+        "daily payment",
+        "payment plan",
+        "installment",
+        "instalment",
+        "model",
+        "product",
+        "solar system",
+        "send me",
+        "can i see",
+        "let me see"
+    ];
+
+    return keywords.some(keyword =>
+        normalizedMessage.includes(keyword)
+    );
+};
+
+// ==================================================
+// 4. BUILD PRODUCT MESSAGE
+// ==================================================
+
+const buildProductCaption = (knowledge, aiResponse) => {
+    const product = knowledge?.product;
+
+    const specifications = Array.isArray(
+        knowledge?.specifications
+    )
+        ? knowledge.specifications
+        : [];
+
+    if (!product) {
+        return aiResponse;
+    }
+
+    const lines = [];
+
+    const productName =
+        product.product_name ||
+        product.productName ||
+        "D.light Product";
+
+    lines.push(`*${productName}*`);
+
+    const modelNumber =
+        product.model_number ||
+        product.modelNumber;
+
+    if (modelNumber) {
+        lines.push(`Model: ${modelNumber}`);
+    }
+
+    if (product.description) {
+        lines.push(product.description);
+    }
+
+    // Prioritize approved prices and payment information.
+    const priorityPattern =
+        /price|cost|deposit|daily|payment|installment|instalment/i;
+
+    const sortedSpecifications = [...specifications].sort(
+        (a, b) => {
+            const aPriority = priorityPattern.test(
+                a.specification_name || ""
+            );
+
+            const bPriority = priorityPattern.test(
+                b.specification_name || ""
+            );
+
+            return Number(bPriority) - Number(aPriority);
+        }
+    );
+
+    if (sortedSpecifications.length > 0) {
+        lines.push("");
+        lines.push("*Product specifications:*");
+
+        for (const specification of sortedSpecifications) {
+            if (
+                !specification.specification_name ||
+                specification.specification_value === null ||
+                specification.specification_value === undefined
+            ) {
+                continue;
+            }
+
+            lines.push(
+                `${specification.specification_name}: ${specification.specification_value}`
+            );
+        }
+    }
+
+    let caption = lines.join("\n");
+
+    // Include Gemini's response where space permits.
+    if (aiResponse && caption.length < 800) {
+        const remaining = 1024 - caption.length - 3;
+
+        if (remaining > 50) {
+            caption += `\n\n${aiResponse.slice(0, remaining)}`;
+        }
+    }
+
+    // WhatsApp media captions have a character limit.
+    return caption.slice(0, 1024);
+};
+
+// ==================================================
+// 5. SEND OUTBOUND WHATSAPP MESSAGE
+// ==================================================
+
+const deliverWhatsAppMessage = async ({
+    whatsappNumber,
+    message,
+    imageUrl = null
+}) => {
+    return sendWhatsAppMessage({
+        to: whatsappNumber,
+        body: message,
+        mediaUrl: isValidImageUrl(imageUrl)
+            ? imageUrl
+            : null
+    });
+};
+
+// ==================================================
+// 6. RECEIVE INCOMING TWILIO WHATSAPP MESSAGES
+// ==================================================
+
 router.post("/twilio", async (req, res) => {
     const receivedAt = new Date().toISOString();
+
+    let whatsappNumber = null;
+
+    console.log("=================================");
+    console.log("[TWILIO] Incoming WhatsApp message");
+    console.log("Received:", receivedAt);
 
     try {
         const incomingMessage = req.body?.Body;
         const sender = req.body?.From;
 
-        console.log("=================================");
-        console.log("[TWILIO] Incoming WhatsApp message");
-        console.log("Sender:", sender);
-        console.log("Received:", receivedAt);
+        // ------------------------------------------
+        // 6.1 VALIDATE INCOMING MESSAGE
+        // ------------------------------------------
 
-        // Validate the incoming request data.
         if (
             typeof incomingMessage !== "string" ||
             !incomingMessage.trim() ||
             typeof sender !== "string" ||
             !sender.startsWith("whatsapp:")
         ) {
-            console.error("[TWILIO] Invalid incoming WhatsApp payload.");
+            console.error(
+                "[TWILIO] Invalid incoming WhatsApp payload."
+            );
 
-            return res
-                .status(400)
-                .type("text/xml")
-                .send(createTwiMLResponse(
-                    "We could not process your message. Please try again."
-                ));
+            // Acknowledge the webhook to avoid unnecessary retries.
+            return res.sendStatus(200);
         }
 
         const cleanMessage = incomingMessage.trim();
 
-        // Extract the customer's WhatsApp number.
-        const whatsappNumber = sender.replace(/^whatsapp:/, "");
+        whatsappNumber = sender.replace(
+            /^whatsapp:/,
+            ""
+        );
 
-        console.log("[TWILIO] Processing customer message...");
         console.log("[TWILIO] Customer:", whatsappNumber);
+        console.log("[TWILIO] Message:", cleanMessage);
 
-        // Process the message using the existing DICSS engine.
-        const result = await processIncomingMessage({
-            whatsappNumber,
-            message: cleanMessage
-        });
+        // ------------------------------------------
+        // 6.2 PROCESS MESSAGE THROUGH DICSS
+        // ------------------------------------------
 
-        // Validate the AI processing result.
+        let result;
+
+        try {
+            result = await processIncomingMessage({
+                whatsappNumber,
+                message: cleanMessage
+            });
+
+        } catch (processingError) {
+            console.error(
+                "[DICSS] Message processing failed:",
+                processingError.message
+            );
+
+            // Send a fallback response directly to WhatsApp.
+            try {
+                await deliverWhatsAppMessage({
+                    whatsappNumber,
+                    message:
+                        "We are temporarily unable to process your message. Please try again shortly."
+                });
+
+                console.log(
+                    "[TWILIO] Fallback message delivered."
+                );
+
+            } catch (deliveryError) {
+                console.error(
+                    "[TWILIO] Fallback delivery failed:",
+                    deliveryError.message
+                );
+            }
+
+            return res.sendStatus(200);
+        }
+
+        // ------------------------------------------
+        // 6.3 VALIDATE DICSS RESPONSE
+        // ------------------------------------------
+
         if (
             !result ||
             typeof result.aiResponse !== "string" ||
             !result.aiResponse.trim()
         ) {
             console.error(
-                "[TWILIO] DICSS returned an empty or invalid AI response."
+                "[DICSS] Invalid AI response."
             );
 
-            return res
-                .status(200)
-                .type("text/xml")
-                .send(createTwiMLResponse(
-                    "We are unable to provide a response right now. Please try again shortly."
-                ));
+            try {
+                await deliverWhatsAppMessage({
+                    whatsappNumber,
+                    message:
+                        "We are unable to provide a response right now. Please try again shortly."
+                });
+            } catch (deliveryError) {
+                console.error(
+                    "[TWILIO] Fallback delivery failed:",
+                    deliveryError.message
+                );
+            }
+
+            return res.sendStatus(200);
         }
 
-        const aiResponse = result.aiResponse.trim();
+        let finalResponse = result.aiResponse.trim();
+        let imageUrl = null;
+
+        // ------------------------------------------
+        // 6.4 IDENTIFY PRODUCT
+        // ------------------------------------------
+
+        const identifiedProduct = result.identifiedProduct;
+
+        const productId = getProductId(
+            identifiedProduct
+        );
+
+        const productType = getProductType(
+            identifiedProduct
+        );
+
+        const validProduct =
+            productId !== null &&
+            productType === "product";
+
+        console.log(
+            "[DICSS] Identified product:",
+            identifiedProduct?.productName ||
+            identifiedProduct?.product_name ||
+            identifiedProduct?.modelNumber ||
+            identifiedProduct?.model_number ||
+            productId ||
+            "None"
+        );
+
+        // ------------------------------------------
+        // 6.5 RETRIEVE APPROVED PRODUCT INFORMATION
+        // ------------------------------------------
+
+        if (
+            validProduct &&
+            !result.aiPaused &&
+            isProductEnquiry(cleanMessage, result)
+        ) {
+            console.log(
+                "[DICSS] Product enquiry detected."
+            );
+
+            try {
+                const knowledge = await getProductKnowledge(
+                    productId
+                );
+
+                if (knowledge?.product) {
+                    const productImage =
+                        knowledge.product.image_url;
+
+                    if (isValidImageUrl(productImage)) {
+                        imageUrl = productImage;
+
+                        finalResponse = buildProductCaption(
+                            knowledge,
+                            result.aiResponse.trim()
+                        );
+
+                        console.log(
+                            "[DICSS] Approved product image retrieved."
+                        );
+
+                    } else {
+                        console.log(
+                            "[DICSS] Product has no valid image URL."
+                        );
+                    }
+
+                } else {
+                    console.log(
+                        "[DICSS] Approved product knowledge unavailable."
+                    );
+                }
+
+            } catch (productError) {
+                // Image retrieval failure must not prevent
+                // normal text delivery.
+
+                console.error(
+                    "[DICSS] Product retrieval failed:",
+                    productError.message
+                );
+            }
+        }
+
+        // ------------------------------------------
+        // 6.6 SEND MESSAGE DIRECTLY TO CUSTOMER
+        // ------------------------------------------
 
         console.log("=================================");
-        console.log("[DICSS] Message processing completed");
-        console.log("Success:", result.success);
-        console.log("Conversation ID:", result.conversation?.id);
-        console.log("AI response length:", aiResponse.length);
-        console.log("AI response:", aiResponse);
+        console.log("[TWILIO] Preparing outbound message");
+        console.log("Customer:", whatsappNumber);
+        console.log("Product identified:", validProduct);
+        console.log("Image attached:", Boolean(imageUrl));
+        console.log("AI paused:", Boolean(result.aiPaused));
         console.log("=================================");
 
-        // Return the AI response to Twilio.
-        // Twilio delivers this message to the customer's WhatsApp.
-        const twiml = createTwiMLResponse(aiResponse);
+        try {
+            const deliveryResult = await deliverWhatsAppMessage({
+                whatsappNumber,
+                message: finalResponse,
+                imageUrl
+            });
 
-        console.log("[TWILIO] Returning TwiML response to Twilio.");
+            console.log("=================================");
+            console.log("[TWILIO] Outbound message submitted");
+            console.log("Message SID:", deliveryResult.sid);
+            console.log("Delivery status:", deliveryResult.status);
+            console.log("Media attached:", deliveryResult.mediaAttached);
+            console.log("=================================");
 
-        return res
-            .status(200)
-            .type("text/xml")
-            .send(twiml);
+        } catch (deliveryError) {
+            console.error("=================================");
+            console.error(
+                "[TWILIO] Outbound message delivery failed"
+            );
+            console.error("Error:", deliveryError.message);
+            console.error("Twilio code:", deliveryError.twilioCode);
+            console.error("=================================");
+        }
+
+        // ------------------------------------------
+        // 6.7 ACKNOWLEDGE TWILIO WEBHOOK
+        // ------------------------------------------
+
+        // The REST API has handled outbound delivery.
+        // Do not return another customer-facing TwiML message.
+
+        return res.sendStatus(200);
 
     } catch (error) {
         console.error("=================================");
-        console.error("[TWILIO] WhatsApp webhook processing failed");
+        console.error(
+            "[TWILIO] Webhook processing failed"
+        );
         console.error("Error:", error.message);
         console.error("Stack:", error.stack);
         console.error("=================================");
 
-        const fallbackMessage =
-            "We are temporarily unable to process your message. Please try again shortly.";
-
-        return res
-            .status(200)
-            .type("text/xml")
-            .send(createTwiMLResponse(fallbackMessage));
+        return res.sendStatus(200);
     }
 });
+
+// ==================================================
+// 7. EXPORT ROUTER
+// ==================================================
 
 module.exports = router;
