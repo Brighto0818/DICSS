@@ -1,4 +1,3 @@
-
 const configuredApiOrigin = document.querySelector('meta[name="dicss-api-origin"]')?.content?.trim() || "";
 const API_ORIGIN = configuredApiOrigin.replace(/\/+$/, "");
 const API_BASE_URL = `${API_ORIGIN}/api/dashboard`;
@@ -15,7 +14,6 @@ let activeConversationPeriod = "all";
 let conversationReadFilter = "all";
 let ticketReadFilter = "all";
 let escalationReadFilter = "all";
-let productImagePreviewUrl = null;
 let currentProductImageUrl = null;
 
 const getElement = id => document.getElementById(id);
@@ -688,20 +686,23 @@ async function loadCustomers() {
 
 function clearProductImagePreview() {
     const preview = getElement("product-image-preview");
+    const selectionStatus = getElement("product-image-selection-status");
     const container = getElement("product-image-preview-container");
     const fileInput = getElement("product-image-input");
-
-    if (productImagePreviewUrl) {
-        URL.revokeObjectURL(productImagePreviewUrl);
-        productImagePreviewUrl = null;
-    }
 
     if (fileInput) {
         fileInput.value = "";
     }
 
     if (preview) {
-        preview.src = "";
+        preview.removeAttribute("href");
+        preview.textContent = "";
+        preview.hidden = true;
+    }
+
+    if (selectionStatus) {
+        selectionStatus.textContent = "";
+        selectionStatus.hidden = true;
     }
 
     if (container) {
@@ -711,21 +712,35 @@ function clearProductImagePreview() {
 
 function showProductImagePreview(imageUrl) {
     const preview = getElement("product-image-preview");
+    const selectionStatus = getElement("product-image-selection-status");
     const container = getElement("product-image-preview-container");
 
-    if (!preview || !container || !imageUrl) return;
+    if (!preview || !selectionStatus || !container || !imageUrl) return;
 
-    preview.src = imageUrl;
+    preview.href = imageUrl;
+    preview.textContent = imageUrl;
+    preview.hidden = false;
+    selectionStatus.hidden = true;
+    container.hidden = false;
+}
+
+function showProductImageSelection(fileName) {
+    const preview = getElement("product-image-preview");
+    const selectionStatus = getElement("product-image-selection-status");
+    const container = getElement("product-image-preview-container");
+
+    if (!preview || !selectionStatus || !container) return;
+
+    preview.removeAttribute("href");
+    preview.textContent = "";
+    preview.hidden = true;
+    selectionStatus.textContent = `Selected file: ${fileName}`;
+    selectionStatus.hidden = false;
     container.hidden = false;
 }
 
 function handleProductImageChange(event) {
     const file = event.target.files?.[0];
-
-    if (productImagePreviewUrl) {
-        URL.revokeObjectURL(productImagePreviewUrl);
-        productImagePreviewUrl = null;
-    }
 
     if (!file) {
         if (currentProductImageUrl) {
@@ -780,8 +795,7 @@ function handleProductImageChange(event) {
         return;
     }
 
-    productImagePreviewUrl = URL.createObjectURL(file);
-    showProductImagePreview(productImagePreviewUrl);
+    showProductImageSelection(file.name);
 }
 
 /* =========================================================
@@ -815,6 +829,11 @@ async function loadProducts() {
     }
 }
 
+/*
+ * UPDATED:
+ * Displays the Cloudinary URL as text instead of an image thumbnail.
+ * Clicking the URL opens the Cloudinary asset in a new tab.
+ */
 function renderProducts(rows = products) {
     const body = getElement("product-table");
 
@@ -829,16 +848,20 @@ function renderProducts(rows = products) {
         <tr>
             <td>#${escapeHTML(item.id)}</td>
 
-            <td>
+            <td class="product-url-cell">
                 ${
                     item.image_url
-                        ? `<img
-                            src="${escapeHTML(item.image_url)}"
-                            alt="${escapeHTML(item.product_name || "Product")}"
-                            class="product-table-image"
-                            loading="lazy"
-                        >`
-                        : '<span class="no-product-image">No image</span>'
+                        ? `
+                            <a
+                                href="${escapeHTML(item.image_url)}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open image on Cloudinary"
+                            >
+                                ${escapeHTML(item.image_url)}
+                            </a>
+                        `
+                        : '<span class="no-product-image">No image uploaded</span>'
                 }
             </td>
 
@@ -916,7 +939,6 @@ async function saveProduct(event) {
     const form = event.currentTarget;
     const submitButton = form.querySelector('[type="submit"]');
 
-    // FormData sends normal form fields and the selected image together.
     const formData = new FormData(form);
 
     try {
@@ -964,11 +986,6 @@ function clearSelectedProductImage() {
 
     if (fileInput) {
         fileInput.value = "";
-    }
-
-    if (productImagePreviewUrl) {
-        URL.revokeObjectURL(productImagePreviewUrl);
-        productImagePreviewUrl = null;
     }
 
     if (currentProductImageUrl) {

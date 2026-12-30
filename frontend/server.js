@@ -5,10 +5,9 @@ const path = require("node:path");
 
 const HOST = process.env.FRONTEND_HOST || "127.0.0.1";
 const PORT = Number(process.env.FRONTEND_PORT || 5500);
+// Default to the LOCAL backend. Set API_UPSTREAM_URL to use a deployed backend.
 const API_UPSTREAM_URL = process.env.API_UPSTREAM_URL ||
-    (process.env.API_HOST
-        ? `http://${process.env.API_HOST}:${Number(process.env.API_PORT || 5000)}`
-        : "https://dicss-dcj3.onrender.com");
+    `http://${process.env.API_HOST || "127.0.0.1"}:${Number(process.env.API_PORT || 5000)}`;
 const API_UPSTREAM = new URL(API_UPSTREAM_URL);
 const API_TRANSPORT = API_UPSTREAM.protocol === "https:" ? https : http;
 const ROOT = __dirname;
