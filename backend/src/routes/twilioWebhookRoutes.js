@@ -2,6 +2,8 @@
 const express = require("express");
 const router = express.Router();
 
+const pool = require("../config/database");
+
 const {
     processIncomingMessage
 } = require("../controllers/chatController");
@@ -146,6 +148,41 @@ const isProductEnquiry = (message, result) => {
     return keywords.some(keyword =>
         normalizedMessage.includes(keyword)
     );
+};
+
+// ==================================================
+// 3B. EXPLICIT IMAGE REQUESTS AND CATEGORY FALLBACK
+// ==================================================
+
+const isImageRequest = (message) =>
+    /\b(pic|pics|picture|pictures|photo|photos|image|images|img|show me|send me|can i see|let me see|how does it look|look like)\b/i
+        .test(String(message || ""));
+
+// When the customer asks about a product category (for example
+// "solar lights") pick the first approved product with an image.
+const findCategoryProductWithImage = async (identifiedProduct) => {
+    const categoryId = Number(
+        identifiedProduct?.categoryId ??
+        identifiedProduct?.category_id
+    );
+
+    if (!Number.isInteger(categoryId) || categoryId <= 0) {
+        return null;
+    }
+
+    const result = await pool.query(
+        `SELECT id
+         FROM products
+         WHERE category_id = $1::INTEGER
+         AND approval_status = 'approved'
+         AND image_url IS NOT NULL
+         AND image_url <> ''
+         ORDER BY id ASC
+         LIMIT 1`,
+        [categoryId]
+    );
+
+    return result.rows[0]?.id || null;
 };
 
 // ==================================================
@@ -387,9 +424,29 @@ router.post("/twilio", async (req, res) => {
             identifiedProduct
         );
 
-        const validProduct =
-            productId !== null &&
-            productType === "product";
+        let imageProductId = productId !== null && productType === "product"
+            ? productId
+            : null;
+
+        // Category-level enquiry: fall back to a product in that category.
+        if (
+            imageProductId === null &&
+            productType === "category" &&
+            !result.aiPaused
+        ) {
+            try {
+                imageProductId = await findCategoryProductWithImage(
+                    identifiedProduct
+                );
+            } catch (categoryError) {
+                console.error(
+                    "[DICSS] Category image lookup failed:",
+                    categoryError.message
+                );
+            }
+        }
+
+        const validProduct = imageProductId !== null;
 
         console.log(
             "[DICSS] Identified product:",
@@ -408,7 +465,10 @@ router.post("/twilio", async (req, res) => {
         if (
             validProduct &&
             !result.aiPaused &&
-            isProductEnquiry(cleanMessage, result)
+            (
+                isImageRequest(cleanMessage) ||
+                isProductEnquiry(cleanMessage, result)
+            )
         ) {
             console.log(
                 "[DICSS] Product enquiry detected."
@@ -416,7 +476,7 @@ router.post("/twilio", async (req, res) => {
 
             try {
                 const knowledge = await getProductKnowledge(
-                    productId
+                    imageProductId
                 );
 
                 if (knowledge?.product) {
