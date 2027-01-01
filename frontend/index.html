@@ -12,7 +12,7 @@
 
     <title>DICSS | Sign in</title>
 
-    <link rel="stylesheet" href="styles.css?v=20261228-product-url-no-thumbnail">
+    <link rel="stylesheet" href="styles.css?v=20261228-agent-edit">
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +22,7 @@
         rel="stylesheet"
     >
 
-    <script src="app.js?v=20261228-product-url-no-thumbnail" defer></script>
+    <script src="app.js?v=20261228-agent-edit" defer></script>
 </head>
 
 <body class="auth-page">
@@ -190,8 +190,69 @@
                 Sign in
             </button>
 
+            <p style="text-align:center;margin:8px 0 0">
+                <a href="#" id="forgot-password-link">Forgot password?</a>
+            </p>
+
             <div
                 id="sign-in-feedback"
+                class="form-feedback"
+                role="status"
+                aria-live="polite"
+                hidden
+            ></div>
+
+        </form>
+
+        <form id="forgot-password-form" class="auth-card" hidden>
+
+            <div class="auth-brand">
+                <span class="brand-icon">D</span>
+                <div>
+                    <h1>DICSS</h1>
+                    <p>Support workspace</p>
+                </div>
+            </div>
+
+            <h2>Reset password</h2>
+
+            <p class="auth-description" id="forgot-description">
+                Enter your username and we will email you a 6-digit reset code.
+                Admin codes go to the administrator email.
+            </p>
+
+            <label>
+                Username
+                <input name="username" id="forgot-username" autocomplete="username" required>
+            </label>
+
+            <div id="forgot-step-2" hidden>
+                <label>
+                    Reset code
+                    <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+                </label>
+
+                <label>
+                    New password
+                    <input name="newPassword" type="password" minlength="8" autocomplete="new-password">
+                </label>
+
+                <label>
+                    Confirm new password
+                    <input name="confirmPassword" type="password" minlength="8" autocomplete="new-password">
+                </label>
+            </div>
+
+            <button class="primary-button auth-submit" type="submit" id="forgot-submit">
+                Send reset code
+            </button>
+
+            <p style="text-align:center;margin:8px 0 0">
+                <a href="#" id="back-to-sign-in-link">Back to sign in</a>
+            </p>
+
+            <div
+                id="forgot-feedback"
                 class="form-feedback"
                 role="status"
                 aria-live="polite"
@@ -1893,7 +1954,7 @@
                                 class="product-form"
                             >
 
-                                <h4>Create agent account</h4>
+                                <h4 id="agent-form-title">Create agent account</h4>
 
 
                                 <div class="product-form-grid">
@@ -1955,7 +2016,6 @@
                                             type="password"
                                             minlength="8"
                                             autocomplete="new-password"
-                                            required
                                         >
                                     </label>
 
@@ -1966,6 +2026,7 @@
 
                                     <button
                                         class="primary-button"
+                                        id="agent-submit-button"
                                         type="submit"
                                     >
                                         Create Agent

@@ -14,6 +14,7 @@ router.get("/me", requireUser, authController.getUserSession);
 router.post("/availability", requireUser, authController.confirmAvailability);
 router.get("/agents", requireAdmin, authController.listAgents);
 router.post("/agents", requireAdmin, authController.createAgent);
+router.put("/agents/:id", requireAdmin, authController.updateAgent);
 router.patch("/agents/:id/status", requireAdmin, authController.setAgentStatus);
 
 // Backward-compatible admin session endpoints.

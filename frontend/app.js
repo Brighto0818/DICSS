@@ -901,6 +901,90 @@ async function loadProductCategories() {
             `).join("");
 }
 
+/* ---------- Forgot / reset password ---------- */
+
+let resetCodeSent = false;
+
+function showForgotPassword(show) {
+    getElement("sign-in-form").hidden = show;
+    getElement("forgot-password-form").hidden = !show;
+
+    if (show) {
+        resetCodeSent = false;
+        getElement("forgot-password-form").reset();
+        getElement("forgot-step-2").hidden = true;
+        getElement("forgot-username").readOnly = false;
+        getElement("forgot-submit").textContent = "Send reset code";
+        showFeedback("forgot-feedback", "", "info");
+        getElement("forgot-username").focus();
+    }
+}
+
+async function handleForgotPassword(event) {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const button = getElement("forgot-submit");
+    const username = form.elements.namedItem("username").value.trim();
+
+    try {
+        button.disabled = true;
+
+        if (!resetCodeSent) {
+            const result = await fetchAuth("/forgot-password", {
+                method: "POST",
+                body: JSON.stringify({ username })
+            });
+
+            resetCodeSent = true;
+            getElement("forgot-step-2").hidden = false;
+            form.elements.namedItem("username").readOnly = true;
+            button.textContent = "Reset password";
+            showFeedback("forgot-feedback", result.message, "success");
+            form.elements.namedItem("code").focus();
+            return;
+        }
+
+        const newPassword = form.elements.namedItem("newPassword").value;
+
+        if (newPassword !== form.elements.namedItem("confirmPassword").value) {
+            showFeedback("forgot-feedback", "Passwords do not match.", "error");
+            return;
+        }
+
+        const result = await fetchAuth("/reset-password", {
+            method: "POST",
+            body: JSON.stringify({
+                username,
+                code: form.elements.namedItem("code").value.trim(),
+                newPassword
+            })
+        });
+
+        showForgotPassword(false);
+        showFeedback("sign-in-feedback", result.message, "success");
+
+    } catch (error) {
+        showFeedback("forgot-feedback", error.message, "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function initForgotPassword() {
+    getElement("forgot-password-link").addEventListener("click", event => {
+        event.preventDefault();
+        showForgotPassword(true);
+    });
+
+    getElement("back-to-sign-in-link").addEventListener("click", event => {
+        event.preventDefault();
+        showForgotPassword(false);
+    });
+
+    getElement("forgot-password-form").addEventListener("submit", handleForgotPassword);
+}
+
 /* ---------- Product series dropdown ---------- */
 
 const NEW_SERIES_VALUE = "__new_series__";
@@ -1443,11 +1527,32 @@ async function confirmEscalationAssignment() {
    AGENT MANAGEMENT
 ========================================================= */
 
+let editingAgentId = null;
+let managedAgents = [];
+
+function openAgentForm(agent = null) {
+    const form = getElement("agent-form");
+    editingAgentId = agent ? String(agent.id) : null;
+    form.reset();
+    form.elements.namedItem("first_name").value = agent?.first_name || "";
+    form.elements.namedItem("last_name").value = agent?.last_name || "";
+    form.elements.namedItem("email").value = agent?.email || "";
+    form.elements.namedItem("username").value = agent?.username || "";
+    const password = form.elements.namedItem("password");
+    password.required = !agent;
+    password.disabled = Boolean(agent);
+    getElement("agent-form-title").textContent = agent ? "Edit Agent" : "Create agent account";
+    getElement("agent-submit-button").textContent = agent ? "Save Changes" : "Create Agent";
+    getElement("agent-form-panel").hidden = false;
+    form.elements.namedItem("first_name").focus();
+}
+
 async function loadAgents() {
     const data = await fetchAuth("/agents");
+    managedAgents = data.agents || [];
 
-    getElement("agent-table").innerHTML = data.agents.length
-        ? data.agents.map(agent => `
+    getElement("agent-table").innerHTML = managedAgents.length
+        ? managedAgents.map(agent => `
             <tr>
                 <td>${escapeHTML(agent.first_name)}</td>
                 <td>${escapeHTML(agent.last_name)}</td>
@@ -1458,6 +1563,10 @@ async function loadAgents() {
                 <td>${escapeHTML(formatDate(agent.last_login_at))}</td>
                 <td>${escapeHTML(formatDate(agent.created_at))}</td>
                 <td>
+                    <button class="secondary-button edit-agent-button"
+                        type="button" data-agent-id="${escapeHTML(agent.id)}">
+                        Edit
+                    </button>
                     <button class="secondary-button agent-status-toggle"
                         type="button"
                         data-agent-id="${escapeHTML(agent.id)}"
@@ -1500,18 +1609,28 @@ async function createAgent(event) {
 
     const form = event.currentTarget;
     const submit = form.querySelector('button[type="submit"]');
+    const values = Object.fromEntries(new FormData(form));
+    delete values.password;
+    const editing = Boolean(editingAgentId);
 
     submit.disabled = true;
 
     try {
-        const result = await fetchAuth("/agents", {
-            method: "POST",
-            body: JSON.stringify(Object.fromEntries(new FormData(form)))
-        });
+        const result = await fetchAuth(
+            editing ? `/agents/${encodeURIComponent(editingAgentId)}` : "/agents",
+            {
+                method: editing ? "PUT" : "POST",
+                body: JSON.stringify(editing ? values : { ...values, password: form.elements.namedItem("password").value })
+            }
+        );
 
         form.reset();
-
+        editingAgentId = null;
+        form.elements.namedItem("password").disabled = false;
+        form.elements.namedItem("password").required = true;
         getElement("agent-form-panel").hidden = true;
+        getElement("agent-form-title").textContent = "Create agent account";
+        submit.textContent = "Create Agent";
 
         showFeedback("agent-feedback", result.message, "success");
 
@@ -1927,6 +2046,7 @@ document.addEventListener("DOMContentLoaded", () => {
     /* Authentication */
 
     getElement("sign-in-form").addEventListener("submit", handleSignIn);
+    initForgotPassword();
 
     document.querySelectorAll(".availability-choice").forEach(button => {
         button.addEventListener("click", () => confirmAvailability(button));
@@ -1979,23 +2099,32 @@ document.addEventListener("DOMContentLoaded", () => {
     /* Agent creation */
 
     getElement("show-agent-form-button").addEventListener("click", () => {
-        getElement("agent-form-panel").hidden = false;
-        getElement("agent-form").elements.namedItem("username").focus();
+        openAgentForm();
     });
 
     getElement("cancel-agent-form-button").addEventListener("click", () => {
+        const form = getElement("agent-form");
+        form.reset();
+        editingAgentId = null;
+        form.elements.namedItem("password").disabled = false;
+        form.elements.namedItem("password").required = true;
         getElement("agent-form-panel").hidden = true;
-        getElement("agent-form").reset();
+        getElement("agent-form-title").textContent = "Create agent account";
+        getElement("agent-submit-button").textContent = "Create Agent";
     });
 
     getElement("agent-form").addEventListener("submit", createAgent);
 
     getElement("agent-table").addEventListener("click", event => {
-        const button = event.target.closest(".agent-status-toggle");
-
-        if (button) {
-            setAgentStatus(button);
+        const editButton = event.target.closest(".edit-agent-button");
+        if (editButton) {
+            const agent = managedAgents.find(item => String(item.id) === editButton.dataset.agentId);
+            if (agent) openAgentForm(agent);
+            return;
         }
+
+        const button = event.target.closest(".agent-status-toggle");
+        if (button) setAgentStatus(button);
     });
 
     /* Assignment modals */

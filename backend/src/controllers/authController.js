@@ -204,6 +204,55 @@ const setAgentStatus = async (req, res) => {
     }
 };
 
+const updateAgent = async (req, res) => {
+    try {
+        const agentId = Number(req.params.id);
+        const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
+        const firstName = typeof req.body.first_name === "string" ? req.body.first_name.trim() : "";
+        const lastName = typeof req.body.last_name === "string" ? req.body.last_name.trim() : "";
+        const email = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+
+        if (!Number.isInteger(agentId) || agentId < 1) {
+            return res.status(400).json({ success: false, message: "Provide a valid agent ID." });
+        }
+        if (!username) return res.status(400).json({ success: false, message: "Username is required." });
+        if (!firstName || !lastName) return res.status(400).json({ success: false, message: "First name and last name are required." });
+        if (firstName.length > 100 || lastName.length > 100) return res.status(400).json({ success: false, message: "First and last names must be 100 characters or fewer." });
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ success: false, message: "Enter a valid agent email address." });
+
+        const existing = await pool.query(
+            `SELECT username FROM admin_users WHERE LOWER(username) = LOWER($1)
+             UNION ALL
+             SELECT username FROM agent_users
+             WHERE id <> $2 AND (LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($3))
+             LIMIT 1`,
+            [username, agentId, email]
+        );
+        if (existing.rowCount) return res.status(409).json({ success: false, message: "That username or email is already in use." });
+
+        const result = await pool.query(`
+            UPDATE agent_users
+            SET username = $1, first_name = $2, last_name = $3, email = $4,
+                display_name = $5, updated_at = CURRENT_TIMESTAMP
+            WHERE id = $6
+            RETURNING id, username, first_name, last_name, email, is_active,
+                      availability_status, last_login_at, created_at
+        `, [username, firstName, lastName, email, `${firstName} ${lastName}`, agentId]);
+        if (!result.rowCount) return res.status(404).json({ success: false, message: "Agent account not found." });
+
+        await pool.query(
+            `INSERT INTO admin_audit_logs (actor_username, action, details)
+             VALUES ($1, 'agent.updated', $2::jsonb)`,
+            [req.user.username, JSON.stringify({ agent_id: agentId, username })]
+        );
+        return res.json({ success: true, message: "Agent details updated.", agent: result.rows[0] });
+    } catch (error) {
+        if (error.code === "23505") return res.status(409).json({ success: false, message: "That username or email is already in use." });
+        console.error("Update Agent Error:", error);
+        return res.status(500).json({ success: false, message: "Unable to update agent details." });
+    }
+};
+
 const createAgent = async (req, res) => {
     try {
         const username = typeof req.body.username === "string" ? req.body.username.trim() : "";
@@ -242,4 +291,4 @@ const createAgent = async (req, res) => {
     }
 };
 
-module.exports = { loginUser, logoutUser, getUserSession, confirmAvailability, listAgents, createAgent, setAgentStatus };
+module.exports = { loginUser, logoutUser, getUserSession, confirmAvailability, listAgents, createAgent, updateAgent, setAgentStatus };
