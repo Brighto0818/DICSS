@@ -12,7 +12,7 @@
 
     <title>DICSS | Sign in</title>
 
-    <link rel="stylesheet" href="styles.css?v=20261228-agent-edit">
+    <link rel="stylesheet" href="styles.css?v=20261228-dashboard-polish">
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,7 +22,7 @@
         rel="stylesheet"
     >
 
-    <script src="app.js?v=20261228-agent-edit" defer></script>
+    <script src="app.js?v=20261228-dashboard-polish" defer></script>
 </head>
 
 <body class="auth-page">
@@ -523,6 +523,8 @@
 
             <header class="topbar">
 
+                <button class="mobile-nav-toggle secondary-button" id="mobile-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="workspace-sidebar">Menu</button>
+
                 <div>
 
                     <div class="breadcrumb">
@@ -563,6 +565,8 @@
                     class="page active"
                     id="dashboard"
                 >
+
+                    <div id="dashboard-load-feedback" class="form-feedback error" role="alert" aria-live="polite" hidden></div>
 
                     <div class="welcome">
 

@@ -103,6 +103,41 @@ function showFeedback(id, message, type = "info") {
     element.hidden = !message;
 }
 
+function renderTableLoadError(tableId, columnCount, error, retryKey) {
+    const body = getElement(tableId);
+    if (!body) return;
+    body.innerHTML = `<tr><td class="load-error-cell" colspan="${columnCount}">
+        <span>${escapeHTML(error.message || "Unable to load this section.")}</span>
+        <button class="secondary-button retry-load-button" type="button" data-retry-load="${escapeHTML(retryKey)}">Retry</button>
+    </td></tr>`;
+}
+
+async function fetchTableData(endpoint, targets, retryKey, fetcher = fetchAPI) {
+    try {
+        return await fetcher(endpoint);
+    } catch (error) {
+        targets.forEach(({ tableId, columns }) => renderTableLoadError(tableId, columns, error, retryKey));
+        return null;
+    }
+}
+
+async function retryTableLoad(key) {
+    const loaders = {
+        stats: loadDashboardStats,
+        conversations: loadConversations,
+        escalations: loadEscalations,
+        customers: loadCustomers,
+        adminCustomers: loadCustomers,
+        products: loadProducts,
+        assignments: loadAssignments,
+        adminAssignments: loadAdminAssignments,
+        agents: loadAgents,
+        logs: loadAdminLogs,
+        ticketReport: loadTicketReportSummary
+    };
+    await loaders[key]?.();
+}
+
 /* =========================================================
    AUTHENTICATION AND WORKSPACE
 ========================================================= */
@@ -420,21 +455,33 @@ async function sendAgentReply(event) {
 }
 
 function getConversationPeriodRange(period, now = new Date()) {
-    const end = new Date(now);
-    const start = new Date(now);
-
-    start.setUTCHours(0, 0, 0, 0);
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Africa/Nairobi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(now);
+    const part = type => Number(parts.find(item => item.type === type)?.value);
+    const localToday = new Date(Date.UTC(part("year"), part("month") - 1, part("day")));
+    const eatOffset = 3 * 60 * 60 * 1000;
+    let startDay = new Date(localToday);
+    let endDay = new Date(localToday);
 
     if (period === "yesterday") {
-        start.setUTCDate(start.getUTCDate() - 1);
-        end.setTime(start.getTime());
-        end.setUTCDate(end.getUTCDate() + 1);
+        startDay.setUTCDate(startDay.getUTCDate() - 1);
     } else if (period === "weekly") {
-        start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+        startDay.setUTCDate(startDay.getUTCDate() - ((startDay.getUTCDay() + 6) % 7));
     } else if (period === "monthly") {
-        start.setUTCDate(1);
+        startDay.setUTCDate(1);
     }
 
+    if (period === "yesterday") {
+        endDay = new Date(localToday);
+    }
+    const start = new Date(startDay.getTime() + eatOffset);
+    const end = period === "yesterday"
+        ? new Date(endDay.getTime() + eatOffset)
+        : new Date(now);
     return { start, end };
 }
 
@@ -545,7 +592,12 @@ function renderConversationList() {
 }
 
 async function loadConversations() {
-    const data = await fetchAPI("/conversations");
+    const data = await fetchTableData("/conversations", [
+        { tableId: "ticket-table", columns: 5 },
+        { tableId: "all-ticket-table", columns: 5 },
+        { tableId: "conversation-table", columns: 8 }
+    ], "conversations");
+    if (!data) return;
 
     conversations = data.conversations || [];
 
@@ -640,7 +692,10 @@ function renderEscalationRows() {
 }
 
 async function loadEscalations() {
-    const data = await fetchAPI("/escalations");
+    const data = await fetchTableData("/escalations", [
+        { tableId: "escalation-table", columns: currentUser?.role === "admin" ? 11 : 10 }
+    ], "escalations");
+    if (!data) return;
 
     escalations = data.escalations || [];
 
@@ -662,7 +717,10 @@ async function loadEscalations() {
 ========================================================= */
 
 async function loadCustomers() {
-    const data = await fetchAPI("/customers");
+    const data = await fetchTableData("/customers", [
+        { tableId: "customer-table", columns: 6 }
+    ], currentUser?.role === "admin" ? "adminCustomers" : "customers");
+    if (!data) return;
 
     customers = data.customers || [];
 
@@ -803,7 +861,10 @@ function handleProductImageChange(event) {
 ========================================================= */
 
 async function loadProducts() {
-    const data = await fetchAPI("/products");
+    const data = await fetchTableData("/products", [
+        { tableId: "product-table", columns: 8 }
+    ], "products");
+    if (!data) return;
 
     products = data.products || [];
 
@@ -1363,7 +1424,10 @@ let assignments = [];
 let escalationToAssignId = null;
 
 async function loadAssignments() {
-    const data = await fetchAPI("/assignments");
+    const data = await fetchTableData("/assignments", [
+        { tableId: "assignments-table", columns: 7 }
+    ], "assignments");
+    if (!data) return;
 
     assignments = data.assignments || [];
 
@@ -1376,7 +1440,10 @@ async function loadAssignments() {
 }
 
 async function loadAdminAssignments() {
-    const data = await fetchAdmin("/assignments/all");
+    const data = await fetchTableData("/assignments/all", [
+        { tableId: "admin-assignments-table", columns: 8 }
+    ], "adminAssignments", fetchAdmin);
+    if (!data) return;
 
     renderAssignmentsTable("admin-assignments-table", data.assignments || [], true);
 }
@@ -1548,7 +1615,10 @@ function openAgentForm(agent = null) {
 }
 
 async function loadAgents() {
-    const data = await fetchAuth("/agents");
+    const data = await fetchTableData("/agents", [
+        { tableId: "agent-table", columns: 9 }
+    ], "agents", fetchAuth);
+    if (!data) return;
     managedAgents = data.agents || [];
 
     getElement("agent-table").innerHTML = managedAgents.length
@@ -1669,7 +1739,7 @@ async function loadAdminLogs() {
             : '<tr><td colspan="4">No admin activity has been logged.</td></tr>';
 
     } catch (error) {
-        body.innerHTML = `<tr><td colspan="4">${escapeHTML(error.message)}</td></tr>`;
+        body.innerHTML = `<tr><td class="load-error-cell" colspan="4">${escapeHTML(error.message)} <button class="secondary-button retry-load-button" type="button" data-retry-load="logs">Retry</button></td></tr>`;
     }
 }
 
@@ -1707,7 +1777,7 @@ async function loadTicketReportSummary() {
             `(${startLabel}${startLabel === endLabel ? "" : ` – ${endLabel}`}).`;
 
     } catch (error) {
-        summary.textContent = error.message;
+        summary.innerHTML = `${escapeHTML(error.message)} <button class="secondary-button retry-load-button" type="button" data-retry-load="ticketReport">Retry</button>`;
     }
 }
 
@@ -1864,6 +1934,12 @@ if ("scrollRestoration" in history) {
     history.scrollRestoration = "manual";
 }
 
+function closeMobileNavigation() {
+    getElement("workspace-sidebar").classList.remove("mobile-open");
+    getElement("mobile-nav-toggle").setAttribute("aria-expanded", "false");
+    getElement("mobile-nav-toggle").setAttribute("aria-label", "Open navigation");
+}
+
 function navigateTo(pageId) {
     const page = getElement(pageId);
 
@@ -1889,6 +1965,7 @@ function navigateTo(pageId) {
 
     getElement("page-title").textContent = pageTitles[pageId] || "Dashboard";
     getElement("page-name").textContent = pageTitles[pageId] || "Dashboard";
+    closeMobileNavigation();
 
     if (pageId === "assignments" && currentUser?.role === "agent") {
         loadAssignments();
@@ -1945,29 +2022,29 @@ async function loadNewWorkCounts() {
     }
 }
 
+async function loadDashboardStats() {
+    const target = getElement("dashboard-load-feedback");
+    try {
+        const data = await fetchAPI("/stats");
+        const stats = data.stats || {};
+        getElement("total-conversations-count").textContent = stats.total_conversations || 0;
+        getElement("open-count").textContent = stats.open_conversations || 0;
+        getElement("escalated-count").textContent = stats.escalated_conversations || 0;
+        if (currentUser.role === "admin") {
+            getElement("total-customers-count").textContent = stats.total_customers || 0;
+        }
+        target.hidden = true;
+        return true;
+    } catch (error) {
+        target.innerHTML = `${escapeHTML(error.message)} <button class="secondary-button retry-load-button" type="button" data-retry-load="stats">Retry</button>`;
+        target.hidden = false;
+        return false;
+    }
+}
+
 async function initializeDashboard() {
     const tasks = [
-        [
-            "stats",
-            async () => {
-                const d = await fetchAPI("/stats");
-                const s = d.stats || {};
-
-                getElement("total-conversations-count").textContent =
-                    s.total_conversations || 0;
-
-                getElement("open-count").textContent =
-                    s.open_conversations || 0;
-
-                getElement("escalated-count").textContent =
-                    s.escalated_conversations || 0;
-
-                if (currentUser.role === "admin") {
-                    getElement("total-customers-count").textContent =
-                        s.total_customers || 0;
-                }
-            }
-        ],
+        ["stats", loadDashboardStats],
         ["conversations", loadConversations],
         ["escalations", loadEscalations]
     ];
@@ -1987,7 +2064,11 @@ async function initializeDashboard() {
             [
                 "products",
                 async () => {
-                    await loadProductCategories();
+                    try {
+                        await loadProductCategories();
+                    } catch (error) {
+                        showFeedback("product-feedback", `Categories could not load: ${error.message}`, "error");
+                    }
                     await loadProducts();
                 }
             ],
@@ -2076,6 +2157,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /* Navigation */
 
+    getElement("mobile-nav-toggle").addEventListener("click", () => {
+        const sidebar = getElement("workspace-sidebar");
+        const open = sidebar.classList.toggle("mobile-open");
+        getElement("mobile-nav-toggle").setAttribute("aria-expanded", String(open));
+        getElement("mobile-nav-toggle").setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+    });
+
+    document.addEventListener("click", event => {
+        const sidebar = getElement("workspace-sidebar");
+        if (sidebar.classList.contains("mobile-open") &&
+            !sidebar.contains(event.target) &&
+            event.target !== getElement("mobile-nav-toggle")) {
+            closeMobileNavigation();
+        }
+    });
+
     document.querySelectorAll(".nav-item").forEach(button => {
         button.addEventListener("click", () => navigateTo(button.dataset.page));
     });
@@ -2114,6 +2211,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     getElement("agent-form").addEventListener("submit", createAgent);
+
+    document.addEventListener("click", event => {
+        const retryButton = event.target.closest(".retry-load-button");
+        if (retryButton) retryTableLoad(retryButton.dataset.retryLoad);
+    });
 
     getElement("agent-table").addEventListener("click", event => {
         const editButton = event.target.closest(".edit-agent-button");
@@ -2220,6 +2322,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && getElement("workspace-sidebar").classList.contains("mobile-open")) {
+            closeMobileNavigation();
+        }
+
         if (
             event.key === "Escape" &&
             !getElement("conversation-thread-panel").hidden
