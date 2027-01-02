@@ -29,7 +29,7 @@ const escapeHTML = value =>
 
 const formatDate = value =>
     value && !Number.isNaN(new Date(value).getTime())
-        ? new Date(value).toLocaleString()
+        ? new Date(value).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })
         : "N/A";
 
 const statusLabel = value =>
@@ -1696,9 +1696,9 @@ async function loadTicketReportSummary() {
         const start = response.headers.get("X-Report-Start");
         const end = response.headers.get("X-Report-End");
 
-        const startLabel = start ? new Date(start).toLocaleDateString() : "";
+        const startLabel = start ? new Date(start).toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi" }) : "";
         const endLabel = end
-            ? new Date(new Date(end).getTime() - 1).toLocaleDateString()
+            ? new Date(new Date(end).getTime() - 1).toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi" })
             : "";
 
         summary.textContent =
